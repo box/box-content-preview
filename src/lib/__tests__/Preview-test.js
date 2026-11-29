@@ -2502,7 +2502,7 @@ describe('lib/Preview', () => {
             expect(stubs.loadViewer).not.toHaveBeenCalled();
         });
 
-        test('should upgrade video preload to playable rep when file has matching rep (MP4)', () => {
+        test('should upgrade the MP4 preload viewer in place when the playable file still uses MP4', () => {
             const viewerLoad = jest.fn();
             preview.viewer = {
                 options: {
@@ -2527,7 +2527,7 @@ describe('lib/Preview', () => {
             expect(stubs.loadViewer).not.toHaveBeenCalled();
         });
 
-        test('should call loadViewer when video preload viewer (Dash) and file has only non-matching playable rep (mp4)', () => {
+        test("should reload the viewer when the Dash preload viewer's file only has mp4 (switches to MP4)", () => {
             stubs.loadViewer.mockImplementation(() => {});
             preview.viewer = {
                 options: {
@@ -2571,6 +2571,52 @@ describe('lib/Preview', () => {
 
             expect(determineViewer).toHaveBeenCalledWith(stubs.file, expect.any(Array), preview.options.viewers);
             expect(determineRepresentation).not.toHaveBeenCalled();
+            expect(viewerLoad).not.toHaveBeenCalled();
+            expect(stubs.loadViewer).toHaveBeenCalled();
+        });
+
+        test('should pick Video360 with the real loaders when a .360 Dash preload gets dash', () => {
+            stubs.loadViewer.mockImplementation(() => {});
+            jest.spyOn(Browser, 'getName').mockReturnValue('Chrome');
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(false);
+            jest.spyOn(Browser, 'hasWebGL').mockReturnValue(true);
+            const viewerLoad = jest.fn();
+            preview.viewer = {
+                options: {
+                    viewer: { NAME: 'Dash', REP: 'dash' },
+                    representation: { representation: PRELOAD_REP_NAME },
+                },
+                load: viewerLoad,
+            };
+            stubs.file.name = 'video.360.mp4';
+            stubs.file.extension = 'mp4';
+            stubs.file.representations.entries = [{ representation: PRELOAD_REP_NAME }, { representation: 'dash' }];
+            stubs.getCachedFile.mockReturnValue({ file_version: { sha1: 2 } });
+
+            preview.handleFileInfoResponse(stubs.file);
+
+            expect(preview.getLoader(stubs.file).determineViewer(stubs.file).NAME).toBe('Video360');
+            expect(viewerLoad).not.toHaveBeenCalled();
+            expect(stubs.loadViewer).toHaveBeenCalled();
+        });
+
+        test('should reload the viewer when no loader can play the file so loadViewer reports the real error', () => {
+            stubs.loadViewer.mockImplementation(() => {});
+            const viewerLoad = jest.fn();
+            preview.viewer = {
+                options: {
+                    viewer: { NAME: 'MP4', REP: 'mp4' },
+                    representation: { representation: PRELOAD_REP_NAME },
+                },
+                load: viewerLoad,
+            };
+            stubs.file.representations.entries = [{ representation: PRELOAD_REP_NAME }, { representation: 'dash' }];
+            stubs.getCachedFile.mockReturnValue({ file_version: { sha1: 2 } });
+            jest.spyOn(preview, 'getLoader').mockReturnValue(undefined);
+
+            preview.handleFileInfoResponse(stubs.file);
+
+            expect(stubs.triggerError).not.toHaveBeenCalled();
             expect(viewerLoad).not.toHaveBeenCalled();
             expect(stubs.loadViewer).toHaveBeenCalled();
         });

@@ -1410,9 +1410,14 @@ class Preview extends EventEmitter {
             return false;
         }
 
-        // The preload viewer was picked before dash/mp4 existed, so the playable file may need
-        // a different one (e.g. Video360, which requires dash).
         const loader = this.getLoader(this.file);
+        if (!loader) {
+            this.loadViewer();
+            return true;
+        }
+
+        // The preload viewer was chosen from file info without dash/mp4, so the playable file may need
+        // a different viewer (e.g. Video360, which requires dash).
         const viewer = loader.determineViewer(this.file, Object.keys(this.disabledViewers), this.options.viewers);
         if (viewer?.NAME !== getProp(this.viewer, 'options.viewer.NAME')) {
             this.loadViewer();
