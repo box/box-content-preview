@@ -1412,6 +1412,17 @@ class Preview extends EventEmitter {
 
         const viewerName = getProp(this.viewer, 'options.viewer.NAME', '');
         const loader = this.getLoader(this.file);
+        // The preload viewer was picked from reps without dash/mp4, so it can be the wrong viewer
+        // (e.g. flat Dash for a .360 video, where Video360 requires dash).
+        const playableViewer = loader.determineViewer(
+            this.file,
+            Object.keys(this.disabledViewers),
+            this.options.viewers,
+        );
+        if (playableViewer?.NAME !== viewerName) {
+            this.loadViewer();
+            return true;
+        }
         const representation = loader.determineRepresentation(this.file, this.viewer.options.viewer);
         const expectedRep = viewerName === 'Dash' ? 'dash' : 'mp4';
         const canUpgradeInPlace = representation?.representation === expectedRep;
