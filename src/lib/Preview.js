@@ -1392,8 +1392,8 @@ class Preview extends EventEmitter {
 
     /**
      * If the current viewer is a video preload (jpg) and the file now has a playable rep (dash/mp4),
-     * either upgrade the same viewer to that rep or switch viewer (e.g. Dash → MP4). Returns true
-     * if this path was taken so the caller can return.
+     * either upgrade the same viewer to that rep or switch viewer (e.g. Dash → MP4, Dash → Video360).
+     * Returns true if this path was taken so the caller can return.
      *
      * @private
      * @param {Object} file - File from server
@@ -1410,30 +1410,18 @@ class Preview extends EventEmitter {
             return false;
         }
 
-        const viewerName = getProp(this.viewer, 'options.viewer.NAME', '');
+        // The preload viewer was picked before dash/mp4 existed, so the playable file may need
+        // a different one (e.g. Video360, which requires dash).
         const loader = this.getLoader(this.file);
-        // The preload viewer was picked from reps without dash/mp4, so it can be the wrong viewer
-        // (e.g. flat Dash for a .360 video, where Video360 requires dash).
-        const playableViewer = loader.determineViewer(
-            this.file,
-            Object.keys(this.disabledViewers),
-            this.options.viewers,
-        );
-        if (playableViewer?.NAME !== viewerName) {
+        const viewer = loader.determineViewer(this.file, Object.keys(this.disabledViewers), this.options.viewers);
+        if (viewer?.NAME !== getProp(this.viewer, 'options.viewer.NAME')) {
             this.loadViewer();
             return true;
         }
-        const representation = loader.determineRepresentation(this.file, this.viewer.options.viewer);
-        const expectedRep = viewerName === 'Dash' ? 'dash' : 'mp4';
-        const canUpgradeInPlace = representation?.representation === expectedRep;
 
-        if (canUpgradeInPlace) {
-            this.viewer.options.file = this.file;
-            this.viewer.options.representation = representation;
-            this.viewer.load();
-            return true;
-        }
-        this.loadViewer();
+        this.viewer.options.file = this.file;
+        this.viewer.options.representation = loader.determineRepresentation(this.file, viewer);
+        this.viewer.load();
         return true;
     }
 
