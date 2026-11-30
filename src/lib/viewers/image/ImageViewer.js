@@ -27,7 +27,7 @@ const PLACEHOLDER_FADE_MS = 500;
 const PLACEHOLDER_REP = 'jpg_320x320';
 const CONVERTING_STATES = [STATUS_NONE, STATUS_PENDING];
 const REP_PATH_PATTERN = /representations\/[^/]+/;
-const NO_PLACEHOLDER_EXTENSIONS = ['svg', 'gif', 'tif'];
+const NO_PLACEHOLDER_EXTENSIONS = ['svg', 'gif', 'tif', 'tiff'];
 
 class ImageViewer extends ImageBaseViewer {
     /** @inheritdoc */

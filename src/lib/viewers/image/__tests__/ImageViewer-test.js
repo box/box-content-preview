@@ -717,7 +717,7 @@ describe('lib/viewers/image/ImageViewer', () => {
                 expect(image.api.get).toHaveBeenCalledWith(fullUrl, options);
             });
 
-            test.each(['svg', 'gif', 'tif'])('should not prefetch the 320 for %s', extension => {
+            test.each(['svg', 'gif', 'tif', 'tiff'])('should not prefetch the 320 for %s', extension => {
                 enableFlag(true);
                 image.options.file.extension = extension;
 
