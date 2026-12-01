@@ -27,6 +27,7 @@ const PLACEHOLDER_FADE_MS = 500;
 const PLACEHOLDER_REP = 'jpg_320x320';
 const CONVERTING_STATES = [STATUS_NONE, STATUS_PENDING];
 const REP_PATH_PATTERN = /representations\/[^/]+/;
+const NO_PLACEHOLDER_EXTENSIONS = ['svg', 'gif', 'tif', 'tiff'];
 
 class ImageViewer extends ImageBaseViewer {
     /** @inheritdoc */
@@ -472,6 +473,21 @@ class ImageViewer extends ImageBaseViewer {
             this.api.get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() }).catch(err => {
                 console.warn('Image prefetch failed', err); // eslint-disable-line no-console
             });
+
+            // Warm the 320 that loadWithPlaceholder paints first. The ORIGINAL rep (SVG, GIF, TIF)
+            // has no 320 to switch to.
+            if (
+                this.featureEnabled('imageProgressiveLoad.enabled') &&
+                !NO_PLACEHOLDER_EXTENSIONS.includes(file.extension) &&
+                REP_PATH_PATTERN.test(template)
+            ) {
+                const placeholderUrl = this.createContentUrlV2(
+                    template.replace(REP_PATH_PATTERN, `representations/${PLACEHOLDER_REP}`),
+                );
+                this.api.get(placeholderUrl, { type: 'blob', headers: this.appendAuthHeader() }).catch(err => {
+                    console.warn('Image placeholder prefetch failed', err); // eslint-disable-line no-console
+                });
+            }
         }
     }
 

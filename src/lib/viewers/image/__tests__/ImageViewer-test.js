@@ -680,6 +680,72 @@ describe('lib/viewers/image/ImageViewer', () => {
             expect(image.api.get).not.toHaveBeenCalled();
         });
 
+        describe('with imageProgressiveLoad', () => {
+            const fullUrl = 'https://example.com/full.png';
+            const placeholderUrl = 'https://example.com/320.jpg';
+
+            beforeEach(() => {
+                image.options.representation.content.url_template =
+                    'https://x/representations/png/content/{+asset_path}';
+                jest.spyOn(image, 'createContentUrlV2').mockImplementation(template =>
+                    template.includes('jpg_320x320') ? placeholderUrl : fullUrl,
+                );
+            });
+
+            const enableFlag = enabled => jest.spyOn(image, 'featureEnabled').mockReturnValue(enabled);
+            const options = { type: 'blob', headers: { Authorization: 'Bearer token' } };
+
+            test('should prefetch the 320 and the full rep when the flag is on', () => {
+                enableFlag(true);
+
+                image.prefetch();
+
+                expect(image.createContentUrlV2).toHaveBeenCalledWith(
+                    'https://x/representations/jpg_320x320/content/{+asset_path}',
+                );
+                expect(image.api.get).toHaveBeenCalledWith(fullUrl, options);
+                expect(image.api.get).toHaveBeenCalledWith(placeholderUrl, options);
+                expect(image.api.get).toHaveBeenCalledTimes(2);
+            });
+
+            test('should not prefetch the 320 when the flag is off', () => {
+                enableFlag(false);
+
+                image.prefetch();
+
+                expect(image.api.get).toHaveBeenCalledTimes(1);
+                expect(image.api.get).toHaveBeenCalledWith(fullUrl, options);
+            });
+
+            test.each(['svg', 'gif', 'tif', 'tiff'])('should not prefetch the 320 for %s', extension => {
+                enableFlag(true);
+                image.options.file.extension = extension;
+
+                image.prefetch();
+
+                expect(image.api.get).toHaveBeenCalledTimes(1);
+                expect(image.api.get).not.toHaveBeenCalledWith(placeholderUrl, options);
+            });
+
+            test('should not prefetch the 320 for a watermarked file', () => {
+                enableFlag(true);
+                image.options.file.watermark_info = { is_watermarked: true };
+
+                image.prefetch();
+
+                expect(image.api.get).not.toHaveBeenCalled();
+            });
+
+            test('should not prefetch the 320 when the template has no representation path', () => {
+                enableFlag(true);
+                image.options.representation.content.url_template = 'foo';
+
+                image.prefetch();
+
+                expect(image.api.get).toHaveBeenCalledTimes(1);
+            });
+        });
+
         test('should use default parameters when no options provided', () => {
             image.prefetch();
 
