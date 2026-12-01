@@ -1,3 +1,8 @@
+## 3.150.0 (2026-12-01)
+
+* feat(image): prefetch the 320 during neighbor warmup (#1989) ([ee3c701](https://github.com/box/box-content-preview/commit/ee3c701)), closes [#1989](https://github.com/box/box-content-preview/issues/1989)
+* fix(doc): render pages while ocr_pdf converts and swap it in when ready (#1979) ([de2afdd](https://github.com/box/box-content-preview/commit/de2afdd)), closes [#1979](https://github.com/box/box-content-preview/issues/1979)
+
 ## 3.149.0 (2026-11-26)
 
 * chore(i18n): update translations (#1985) ([45403b6](https://github.com/box/box-content-preview/commit/45403b6)), closes [#1985](https://github.com/box/box-content-preview/issues/1985)
