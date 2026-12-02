@@ -1402,6 +1402,19 @@ describe('lib/viewers/image/ImageViewer', () => {
             superFinishLoading.mockRestore();
         });
 
+        test('should only finish loading once when the load event follows an already complete image', () => {
+            jest.spyOn(image, 'hidePreviewMask').mockImplementation();
+            const superFinishLoading = jest
+                .spyOn(Object.getPrototypeOf(ImageViewer.prototype), 'finishLoading')
+                .mockImplementation();
+
+            image.finishLoading();
+            image.finishLoading();
+
+            expect(superFinishLoading).toHaveBeenCalledTimes(1);
+            superFinishLoading.mockRestore();
+        });
+
         test('should call emitFirstRenderMetric from base class', () => {
             jest.spyOn(image, 'hidePreviewMask').mockImplementation();
             jest.spyOn(Object.getPrototypeOf(ImageViewer.prototype), 'finishLoading').mockImplementation();

@@ -428,6 +428,12 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     finishLoading() {
+        // An image that is complete as soon as its src is set still fires load, which would call
+        // this again and add a second controls bar.
+        if (this.isFinishingLoad) {
+            return undefined;
+        }
+        this.isFinishingLoad = true;
         this.hidePreviewMask();
         this.emitFirstRenderMetric();
 
