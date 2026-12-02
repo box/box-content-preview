@@ -167,9 +167,6 @@ class ImageViewer extends ImageBaseViewer {
                 return;
             }
             this.imageEl.src = blobUrl;
-            if (this.imageEl.complete) {
-                this.finishLoading();
-            }
             super.handleAssetAndRepLoad();
         });
     }
@@ -211,9 +208,6 @@ class ImageViewer extends ImageBaseViewer {
                     this.displaySizeCap = PLACEHOLDER_DISPLAY_SIZE;
                     this.startLoadTimer();
                     this.imageEl.src = placeholder.blobUrl;
-                    if (this.imageEl.complete) {
-                        this.finishLoading();
-                    }
                     super.handleAssetAndRepLoad();
 
                     repReady
@@ -419,15 +413,14 @@ class ImageViewer extends ImageBaseViewer {
     handleAssetAndRepLoad(downloadUrl) {
         this.startLoadTimer();
         this.imageEl.src = downloadUrl;
-
-        if (this.imageEl.complete) {
-            this.finishLoading();
-        }
-
         super.handleAssetAndRepLoad();
     }
 
     finishLoading() {
+        // Run once: each call adds a controls bar, and the 2048 swap can fire load again.
+        if (this.isLoaded()) {
+            return undefined;
+        }
         this.hidePreviewMask();
         this.emitFirstRenderMetric();
 
