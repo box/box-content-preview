@@ -1,3 +1,7 @@
+## 3.151.0 (2026-12-02)
+
+* chore(deps): bump http-proxy-middleware from 2.0.10 to 2.0.12 (#1991) ([71ac72e](https://github.com/box/box-content-preview/commit/71ac72e)), closes [#1991](https://github.com/box/box-content-preview/issues/1991)
+
 ## 3.150.0 (2026-12-01)
 
 * feat(image): prefetch the 320 during neighbor warmup (#1989) ([ee3c701](https://github.com/box/box-content-preview/commit/ee3c701)), closes [#1989](https://github.com/box/box-content-preview/issues/1989)
