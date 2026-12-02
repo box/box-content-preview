@@ -417,8 +417,7 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     finishLoading() {
-        // Only the load listener calls this, so it runs once per loaded src. The image rep swap
-        // re-adds the listener, and a late load from it would add a second controls bar.
+        // Run once: each call adds a controls bar, and the 2048 swap can fire load again.
         if (this.isLoaded()) {
             return undefined;
         }

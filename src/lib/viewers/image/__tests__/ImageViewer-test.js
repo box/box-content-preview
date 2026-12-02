@@ -157,6 +157,20 @@ describe('lib/viewers/image/ImageViewer', () => {
             });
         });
 
+        test('should leave finishLoading to the load event even if the image is already complete', async () => {
+            jest.spyOn(image, 'createContentUrlV2').mockReturnValue('https://example.com/image.jpg');
+            jest.spyOn(image, 'fetchContentAsBlobUrl').mockResolvedValue('blob:2048');
+            jest.spyOn(image, 'getRepStatus').mockReturnValue({ getPromise: () => Promise.resolve() });
+            jest.spyOn(image, 'finishLoading').mockImplementation();
+            Object.defineProperty(image.imageEl, 'complete', { value: true });
+
+            await image.load();
+            expect(image.finishLoading).not.toHaveBeenCalled();
+
+            image.imageEl.dispatchEvent(new Event('load'));
+            expect(image.finishLoading).toHaveBeenCalledTimes(1);
+        });
+
         test('should revoke the blob URL if destroyed before the fetch resolves', () => {
             const blobUrl = 'blob:http://example.com/blob-id';
             jest.spyOn(image, 'createContentUrlV2').mockReturnValue('https://example.com/image.jpg');
@@ -226,6 +240,20 @@ describe('lib/viewers/image/ImageViewer', () => {
 
             expect(image.fetchDecodedImage).toHaveBeenCalledWith(placeholderUrl);
             expect(image.imageEl.src).toBe('blob:320');
+        });
+
+        test('should leave finishLoading to the load event when the decoded 320 is already complete', async () => {
+            image.options.representation.status.state = 'success';
+            image.featureEnabled.mockImplementation(feature => feature === 'imageProgressiveLoad.enabled');
+            jest.spyOn(image, 'fetchDecodedImage').mockResolvedValue({ blobUrl: 'blob:320', height: 240, width: 320 });
+            jest.spyOn(image, 'finishLoading').mockImplementation();
+            Object.defineProperty(image.imageEl, 'complete', { value: true });
+
+            await image.load();
+            expect(image.finishLoading).not.toHaveBeenCalled();
+
+            image.imageEl.dispatchEvent(new Event('load'));
+            expect(image.finishLoading).toHaveBeenCalledTimes(1);
         });
 
         test('should show the rep error without a placeholder when imageProgressiveLoad is on', async () => {
