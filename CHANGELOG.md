@@ -1,3 +1,7 @@
+## 3.152.0 (2026-12-02)
+
+* fix(image): show one controls bar when the 320 loads from cache (#1992) ([e6ef099](https://github.com/box/box-content-preview/commit/e6ef099)), closes [#1992](https://github.com/box/box-content-preview/issues/1992)
+
 ## 3.151.0 (2026-12-02)
 
 * chore(deps): bump http-proxy-middleware from 2.0.10 to 2.0.12 (#1991) ([71ac72e](https://github.com/box/box-content-preview/commit/71ac72e)), closes [#1991](https://github.com/box/box-content-preview/issues/1991)
