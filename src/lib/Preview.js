@@ -1573,7 +1573,7 @@ class Preview extends EventEmitter {
 
         // Check if preview permissions exist
         if (!checkPermission(this.file, PERMISSION_PREVIEW)) {
-            if (this.file.watermark_info.is_preview_blocked_by_watermark) {
+            if (this.file.watermark_info?.is_preview_blocked_by_watermark) {
                 this.throwPreviewBlockedByWatermarkError(this.file);
             }
             throw new PreviewError(ERROR_CODE.PERMISSIONS_PREVIEW, __('error_permissions'));
