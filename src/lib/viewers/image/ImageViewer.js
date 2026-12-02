@@ -428,8 +428,7 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     finishLoading() {
-        // An image that is complete as soon as its src is set still fires load, which would call
-        // this again and add a second controls bar.
+        // A cached image calls this at once and again on load. Each call adds a controls bar.
         if (this.isFinishingLoad) {
             return undefined;
         }
