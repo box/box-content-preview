@@ -256,6 +256,33 @@ describe('lib/viewers/image/ImageViewer', () => {
             expect(image.finishLoading).toHaveBeenCalledTimes(1);
         });
 
+        test.each([
+            ['not zoom a 320 smaller than 320px, which is the full image size', true, 200, 150, 5000000, 200],
+            ['zoom a full-size 320 to 920px without a file size', true, 320, 240, undefined, 920],
+            ['zoom a full-size 320 to the size estimated from the file size', true, 320, 240, 60000, 400],
+            ['zoom a full-size 320 of a large file to at most 920px', true, 320, 240, 5000000, 920],
+            ['not shrink a full-size 320 of a small file below 320px', true, 320, 240, 10000, 320],
+            [
+                'zoom a 320 smaller than 320px to 920px, as before, when only imageConversionPlaceholder is on',
+                false,
+                200,
+                150,
+                5000000,
+                920,
+            ],
+        ])('should %s', async (_, isProgressiveLoad, width, height, fileSize, displaySizeCap) => {
+            if (isProgressiveLoad) {
+                image.featureEnabled.mockImplementation(feature => feature === 'imageProgressiveLoad.enabled');
+            }
+            image.options.file.size = fileSize;
+            jest.spyOn(image, 'fetchDecodedImage').mockResolvedValue({ blobUrl: 'blob:320', height, width });
+
+            await image.load();
+
+            expect(image.imageEl.src).toBe('blob:320');
+            expect(image.displaySizeCap).toBe(displaySizeCap);
+        });
+
         test('should show the rep error without a placeholder when imageProgressiveLoad is on', async () => {
             const error = new Error('conversion failed');
             image.options.representation.status.state = 'error';

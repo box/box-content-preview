@@ -25,6 +25,10 @@ const IMAGE_ZOOM_SCALE = 1.2;
 const PLACEHOLDER_DISPLAY_SIZE = 920;
 const PLACEHOLDER_FADE_MS = 500;
 const PLACEHOLDER_REP = 'jpg_320x320';
+const PLACEHOLDER_REP_SIZE = 320;
+// Higher than most JPEGs use, so the estimate errs small: the image rep then shows below 100%
+// instead of zoomed past it.
+const PLACEHOLDER_BYTES_PER_PIXEL = 0.5;
 const CONVERTING_STATES = [STATUS_NONE, STATUS_PENDING];
 const REP_PATH_PATTERN = /representations\/[^/]+/;
 const NO_PLACEHOLDER_EXTENSIONS = ['svg', 'gif', 'tif', 'tiff'];
@@ -172,7 +176,7 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     /**
-     * Shows the 320 thumbnail, zoomed to PLACEHOLDER_DISPLAY_SIZE, then swaps in the image rep
+     * Shows the 320 thumbnail, zoomed to at most PLACEHOLDER_DISPLAY_SIZE, then swaps in the image rep
      * once it is ready. Falls back to waiting for the image rep, with the host's loading
      * indicator, when the 320 is not available either.
      *
@@ -205,7 +209,9 @@ class ImageViewer extends ImageBaseViewer {
                         URL.revokeObjectURL(placeholder.blobUrl);
                         return;
                     }
-                    this.displaySizeCap = PLACEHOLDER_DISPLAY_SIZE;
+                    this.displaySizeCap = this.featureEnabled('imageProgressiveLoad.enabled')
+                        ? this.estimatePlaceholderDisplaySize(placeholder)
+                        : PLACEHOLDER_DISPLAY_SIZE;
                     this.startLoadTimer();
                     this.imageEl.src = placeholder.blobUrl;
                     super.handleAssetAndRepLoad();
@@ -234,6 +240,28 @@ class ImageViewer extends ImageBaseViewer {
                 },
             )
             .catch(this.handleAssetError);
+    }
+
+    /**
+     * Estimates the longest side the image rep will have, so the placeholder is not zoomed past
+     * it. A 320 smaller than 320px is the image's full size. A full 320 is estimated from the file
+     * size, within PLACEHOLDER_REP_SIZE and PLACEHOLDER_DISPLAY_SIZE.
+     *
+     * @param {Object} placeholder - width and height of the decoded placeholder
+     * @return {number} Longest side to show the placeholder at
+     */
+    estimatePlaceholderDisplaySize({ height, width }) {
+        const longestSide = Math.max(width, height);
+        if (longestSide < PLACEHOLDER_REP_SIZE) {
+            return longestSide;
+        }
+        const fileSize = getProp(this.options, 'file.size');
+        if (!fileSize) {
+            return PLACEHOLDER_DISPLAY_SIZE;
+        }
+        const estimatedPixels = fileSize / PLACEHOLDER_BYTES_PER_PIXEL;
+        const estimatedSide = Math.sqrt((estimatedPixels * longestSide) / Math.min(width, height));
+        return Math.round(Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(PLACEHOLDER_REP_SIZE, estimatedSide)));
     }
 
     /**
