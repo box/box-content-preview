@@ -167,9 +167,6 @@ class ImageViewer extends ImageBaseViewer {
                 return;
             }
             this.imageEl.src = blobUrl;
-            if (this.imageEl.complete) {
-                this.finishLoading();
-            }
             super.handleAssetAndRepLoad();
         });
     }
@@ -211,9 +208,6 @@ class ImageViewer extends ImageBaseViewer {
                     this.displaySizeCap = PLACEHOLDER_DISPLAY_SIZE;
                     this.startLoadTimer();
                     this.imageEl.src = placeholder.blobUrl;
-                    if (this.imageEl.complete) {
-                        this.finishLoading();
-                    }
                     super.handleAssetAndRepLoad();
 
                     repReady
@@ -419,20 +413,15 @@ class ImageViewer extends ImageBaseViewer {
     handleAssetAndRepLoad(downloadUrl) {
         this.startLoadTimer();
         this.imageEl.src = downloadUrl;
-
-        if (this.imageEl.complete) {
-            this.finishLoading();
-        }
-
         super.handleAssetAndRepLoad();
     }
 
     finishLoading() {
-        // A cached image calls this at once and again on load. Each call adds a controls bar.
-        if (this.isFinishingLoad) {
+        // Only the load listener calls this, so it runs once per loaded src. The image rep swap
+        // re-adds the listener, and a late load from it would add a second controls bar.
+        if (this.isLoaded()) {
             return undefined;
         }
-        this.isFinishingLoad = true;
         this.hidePreviewMask();
         this.emitFirstRenderMetric();
 

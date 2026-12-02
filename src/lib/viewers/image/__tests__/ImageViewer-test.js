@@ -1333,30 +1333,13 @@ describe('lib/viewers/image/ImageViewer', () => {
             expect(image.imageEl.src).toBe(url);
         });
 
-        test('should call finishLoading immediately if image is already complete', () => {
+        test('should leave finishLoading to the load event even if the image is already complete', () => {
             jest.spyOn(image, 'startLoadTimer').mockImplementation();
             jest.spyOn(image, 'finishLoading').mockImplementation();
 
             const url = 'https://www.box.com/foo';
             image.imageEl = document.createElement('img');
-
-            // Mock imageEl.complete to return true
             Object.defineProperty(image.imageEl, 'complete', { value: true });
-
-            image.handleAssetAndRepLoad(url);
-
-            expect(image.finishLoading).toHaveBeenCalled();
-        });
-
-        test('should not call finishLoading if image is not complete', () => {
-            jest.spyOn(image, 'startLoadTimer').mockImplementation();
-            jest.spyOn(image, 'finishLoading').mockImplementation();
-
-            const url = 'https://www.box.com/foo';
-            image.imageEl = document.createElement('img');
-
-            // Mock imageEl.complete to return false
-            Object.defineProperty(image.imageEl, 'complete', { value: false });
 
             image.handleAssetAndRepLoad(url);
 
@@ -1402,16 +1385,17 @@ describe('lib/viewers/image/ImageViewer', () => {
             superFinishLoading.mockRestore();
         });
 
-        test('should only finish loading once when the load event follows an already complete image', () => {
+        test('should not finish loading again once the viewer has loaded', () => {
             jest.spyOn(image, 'hidePreviewMask').mockImplementation();
             const superFinishLoading = jest
                 .spyOn(Object.getPrototypeOf(ImageViewer.prototype), 'finishLoading')
                 .mockImplementation();
+            image.loaded = true;
 
             image.finishLoading();
-            image.finishLoading();
 
-            expect(superFinishLoading).toHaveBeenCalledTimes(1);
+            expect(image.hidePreviewMask).not.toHaveBeenCalled();
+            expect(superFinishLoading).not.toHaveBeenCalled();
             superFinishLoading.mockRestore();
         });
 
