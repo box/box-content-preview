@@ -156,7 +156,57 @@ describe('lib/Timer', () => {
     describe('create()', () => {
         test('should create a new time structure at "tag" in the times dictionary', () => {
             Timer.create(tag);
-            expect(Timer.get(tag)).toEqual({ start: undefined, end: undefined, elapsed: undefined });
+            expect(Timer.get(tag)).toEqual({ start: undefined, end: undefined, elapsed: undefined, wasHidden: false });
+        });
+    });
+
+    describe('visibility tracking', () => {
+        let isHidden;
+
+        const setHidden = hidden => {
+            isHidden = hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        };
+
+        beforeEach(() => {
+            isHidden = false;
+            jest.spyOn(document, 'hidden', 'get').mockImplementation(() => isHidden);
+        });
+
+        test('should not flag a timer that runs entirely in the foreground', () => {
+            Timer.start(tag);
+            expect(Timer.stop(tag).wasHidden).toBe(false);
+        });
+
+        test('should flag a timer started while the page is hidden', () => {
+            isHidden = true;
+            Timer.start(tag);
+            expect(Timer.stop(tag).wasHidden).toBe(true);
+        });
+
+        test('should flag a running timer when the page is hidden mid-run, even after it is visible again', () => {
+            Timer.start(tag);
+            setHidden(true);
+            setHidden(false);
+            expect(Timer.stop(tag).wasHidden).toBe(true);
+        });
+
+        test('should not flag a timer that stopped before the page was hidden', () => {
+            Timer.start(tag);
+            Timer.stop(tag);
+            setHidden(true);
+            expect(Timer.get(tag).wasHidden).toBe(false);
+        });
+
+        test('should clear the flag on reset so the next run is measured fresh', () => {
+            Timer.start(tag);
+            setHidden(true);
+            Timer.stop(tag);
+            Timer.reset(tag);
+            setHidden(false);
+
+            Timer.start(tag);
+            expect(Timer.stop(tag).wasHidden).toBe(false);
         });
     });
 });
