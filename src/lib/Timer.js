@@ -2,8 +2,11 @@
  * General purpose time recording tool
  */
 class Timer {
-    /** @property {Object} - Dictionary of time objects. Used to track times. tag: { start, end, elapsed } */
+    /** @property {Object} - Dictionary of time objects. Used to track times. tag: { start, end, elapsed, wasHidden } */
     times = {};
+
+    /** @property {boolean} - Whether the visibilitychange listener has been added */
+    isTrackingVisibility = false;
 
     /**
      * Start running a timer, for a tag. If a tag has already been started, then this does nothing.
@@ -26,6 +29,9 @@ class Timer {
         time.start = global.performance.now();
         time.end = undefined;
         time.elapsed = undefined;
+        // Hidden tabs throttle or freeze timers and rendering, so any time measured while hidden is inflated
+        time.wasHidden = document.hidden;
+        this.trackVisibility();
     }
 
     /**
@@ -87,6 +93,7 @@ class Timer {
             time.start = undefined;
             time.end = undefined;
             time.elapsed = undefined;
+            time.wasHidden = false;
         });
     }
 
@@ -114,11 +121,43 @@ class Timer {
             start: undefined,
             end: undefined,
             elapsed: undefined,
+            wasHidden: false,
         };
 
         this.times[tag] = time;
         return time;
     }
+
+    /**
+     * Listens for the page being hidden, once, so running timers can be flagged.
+     *
+     * @private
+     * @return {void}
+     */
+    trackVisibility() {
+        if (this.isTrackingVisibility) {
+            return;
+        }
+        this.isTrackingVisibility = true;
+        document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+
+    /**
+     * Flags every running timer when the page is hidden.
+     *
+     * @private
+     * @return {void}
+     */
+    handleVisibilityChange = () => {
+        if (!document.hidden) {
+            return;
+        }
+        Object.values(this.times).forEach(time => {
+            if (time.start !== undefined && time.end === undefined) {
+                time.wasHidden = true;
+            }
+        });
+    };
 }
 
 export default new Timer();

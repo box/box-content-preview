@@ -94,6 +94,9 @@ const KEYDOWN_EXCEPTIONS = ['INPUT', 'SELECT', 'TEXTAREA']; // Ignore keydown ev
 const LOG_RETRY_TIMEOUT_MS = 500; // retry interval for logging preview event
 const LOG_RETRY_COUNT = 3; // number of times to retry logging preview event
 const MS_IN_S = 1000; // ms in a sec
+// Longest believable load. Well past the 3m viewer load timeout plus a slow conversion, but far below the
+// hours or days a load "takes" when the device sleeps mid-load and the clock keeps running.
+const MAX_LOAD_TIME_MS = 10 * 60 * MS_IN_S;
 const SUPPORT_URL = 'https://support.box.com';
 
 // document.currentScript is this file only while it evaluates.
@@ -1746,9 +1749,15 @@ class Preview extends EventEmitter {
      * @return {void}
      */
     handleViewerMetrics(data) {
+        const firstRenderTime =
+            data.event === LOAD_METRIC.firstRenderTime &&
+            this.file?.id &&
+            Timer.get(Timer.createTag(this.file.id, FIRST_RENDER_METRIC));
+
         this.emitLogEvent(PREVIEW_METRIC, {
             event_name: data.event,
             value: data.data,
+            ...this.getTimingReliabilityTags([firstRenderTime]),
         });
     }
 
@@ -2086,6 +2095,7 @@ class Preview extends EventEmitter {
             [LOAD_METRIC.convertTime]: convertTime.elapsed || 0,
             [LOAD_METRIC.downloadResponseTime]: downloadTime.elapsed || 0,
             [LOAD_METRIC.contentLoadTime]: contentLoadTime.elapsed || 0,
+            ...this.getTimingReliabilityTags([infoTime, convertTime, downloadTime, contentLoadTime, previewLoadTime]),
             ...loadStateTags,
         });
 
@@ -2095,6 +2105,22 @@ class Preview extends EventEmitter {
         });
 
         Timer.reset([infoTag, convertTag, downloadTag, contentLoadTag, previewLoadTag]);
+    }
+
+    /**
+     * Flags timing metrics that cannot reflect what the user waited for: a timer that ran while the tab was
+     * hidden (throttled or frozen), or one longer than any real load (the device slept mid-load). The event is
+     * still emitted so consumers keep their load bookkeeping, but should leave the flagged timings out.
+     *
+     * @private
+     * @param {Object[]} times - Timer structures backing the metric
+     * @return {Object} { unreliable_timing: true } if any measured time is unreliable, otherwise empty
+     */
+    getTimingReliabilityTags(times) {
+        const isUnreliable = times.some(
+            time => time && time.elapsed !== undefined && (time.wasHidden || time.elapsed > MAX_LOAD_TIME_MS),
+        );
+        return isUnreliable ? { unreliable_timing: true } : {};
     }
 
     /**

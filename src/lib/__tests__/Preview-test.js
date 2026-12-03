@@ -3008,6 +3008,63 @@ describe('lib/Preview', () => {
                 value: fakeEvent.data,
             });
         });
+
+        describe('first render time', () => {
+            const fileId = '123';
+            const firstRenderTag = Timer.createTag(fileId, FIRST_RENDER_METRIC);
+
+            beforeEach(() => {
+                preview.file = { id: fileId };
+                jest.spyOn(preview, 'emitLogEvent');
+            });
+
+            afterEach(() => {
+                Timer.reset();
+            });
+
+            test('should not flag a first render measured in the foreground', () => {
+                Timer.times[firstRenderTag] = { start: 0, end: 500, elapsed: 500, wasHidden: false };
+
+                preview.handleViewerMetrics({ event: LOAD_METRIC.firstRenderTime, data: 500 });
+
+                expect(preview.emitLogEvent).toHaveBeenCalledWith(PREVIEW_METRIC, {
+                    event_name: LOAD_METRIC.firstRenderTime,
+                    value: 500,
+                });
+            });
+
+            test('should flag a first render measured while the tab was hidden', () => {
+                Timer.times[firstRenderTag] = { start: 0, end: 90000, elapsed: 90000, wasHidden: true };
+
+                preview.handleViewerMetrics({ event: LOAD_METRIC.firstRenderTime, data: 90000 });
+
+                expect(preview.emitLogEvent).toHaveBeenCalledWith(PREVIEW_METRIC, {
+                    event_name: LOAD_METRIC.firstRenderTime,
+                    value: 90000,
+                    unreliable_timing: true,
+                });
+            });
+
+            test('should flag a first render longer than any real load', () => {
+                const sleepWake = 1556334318;
+                Timer.times[firstRenderTag] = { start: 0, end: sleepWake, elapsed: sleepWake, wasHidden: false };
+
+                preview.handleViewerMetrics({ event: LOAD_METRIC.firstRenderTime, data: sleepWake });
+
+                expect(preview.emitLogEvent).toHaveBeenCalledWith(
+                    PREVIEW_METRIC,
+                    expect.objectContaining({ unreliable_timing: true }),
+                );
+            });
+
+            test('should not apply the first render timer to other viewer metrics', () => {
+                Timer.times[firstRenderTag] = { start: 0, end: 90000, elapsed: 90000, wasHidden: true };
+
+                preview.handleViewerMetrics({ event: 'other', data: 7 });
+
+                expect(preview.emitLogEvent).toHaveBeenCalledWith(PREVIEW_METRIC, { event_name: 'other', value: 7 });
+            });
+        });
     });
 
     describe('finishLoading()', () => {
@@ -3960,6 +4017,96 @@ describe('lib/Preview', () => {
             expect(loadCall).toBeDefined();
             expect(loadCall[1].preload_status).toBe(CACHE_STATUS.HIT);
             expect(loadCall[1].prefetch_status).toBe('hit');
+        });
+
+        describe('timing reliability', () => {
+            const previewLoadTag = Timer.createTag(fileId, LOAD_METRIC.previewLoadTime);
+            const fileInfoTag = Timer.createTag(fileId, LOAD_METRIC.fileInfoTime);
+
+            const setTime = (tag, elapsed, wasHidden = false) => {
+                Timer.times[tag] = { start: 0, end: elapsed, elapsed, wasHidden };
+            };
+
+            const getLoadMetric = () =>
+                preview.emit.mock.calls.find(
+                    ([name, payload]) => name === PREVIEW_METRIC && payload.event_name === LOAD_METRIC.previewLoadEvent,
+                )[1];
+
+            beforeEach(() => {
+                jest.spyOn(preview, 'emit');
+            });
+
+            test('should not flag a normal foreground load', () => {
+                setTime(previewLoadTag, 1200);
+
+                preview.emitLoadMetrics();
+
+                expect(getLoadMetric().value).toBe(1200);
+                expect(getLoadMetric()).not.toHaveProperty('unreliable_timing');
+            });
+
+            test('should not flag a slow foreground load under the ceiling', () => {
+                setTime(previewLoadTag, 9 * 60 * 1000);
+
+                preview.emitLoadMetrics();
+
+                expect(getLoadMetric()).not.toHaveProperty('unreliable_timing');
+            });
+
+            test('should flag a load that was hidden at start or mid-load, but still emit it', () => {
+                setTime(previewLoadTag, 45000, true);
+
+                preview.emitLoadMetrics();
+
+                expect(getLoadMetric().unreliable_timing).toBe(true);
+                expect(getLoadMetric().value).toBe(45000);
+                expect(preview.emit).toHaveBeenCalledWith(
+                    PREVIEW_METRIC,
+                    expect.objectContaining({ event_name: PREVIEW_PRELOAD_OUTCOME_EVENT }),
+                );
+            });
+
+            test('should flag a sleep/wake duration above the ceiling', () => {
+                setTime(previewLoadTag, 1960409170);
+
+                preview.emitLoadMetrics();
+
+                expect(getLoadMetric().unreliable_timing).toBe(true);
+            });
+
+            test('should flag a load whose sub-timing was hidden', () => {
+                setTime(previewLoadTag, 1200);
+                setTime(fileInfoTag, 300, true);
+
+                preview.emitLoadMetrics();
+
+                expect(getLoadMetric().unreliable_timing).toBe(true);
+            });
+
+            test('should ignore a hidden timer that never produced a time', () => {
+                Timer.times[previewLoadTag] = { start: 0, end: undefined, elapsed: undefined, wasHidden: true };
+
+                preview.emitLoadMetrics();
+
+                expect(getLoadMetric().value).toBe(0);
+                expect(getLoadMetric()).not.toHaveProperty('unreliable_timing');
+            });
+
+            test('should measure the next load cleanly after a backgrounded load', () => {
+                Timer.start(previewLoadTag);
+                Timer.get(previewLoadTag).wasHidden = true;
+                Timer.stop(previewLoadTag);
+                preview.emitLoadMetrics();
+                expect(getLoadMetric().unreliable_timing).toBe(true);
+
+                preview.emit.mockClear();
+                preview.loadMetricsEmitted = false;
+                Timer.start(previewLoadTag);
+                Timer.stop(previewLoadTag);
+                preview.emitLoadMetrics();
+
+                expect(getLoadMetric()).not.toHaveProperty('unreliable_timing');
+            });
         });
 
         test('should tag load event miss by default', () => {
