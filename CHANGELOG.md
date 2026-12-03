@@ -1,3 +1,7 @@
+## 3.153.0 (2026-12-03)
+
+* fix(image): keep the 320 from zooming past the image rep's size (#1990) ([9347ebc](https://github.com/box/box-content-preview/commit/9347ebc)), closes [#1990](https://github.com/box/box-content-preview/issues/1990)
+
 ## 3.152.0 (2026-12-02)
 
 * fix(image): show one controls bar when the 320 loads from cache (#1992) ([e6ef099](https://github.com/box/box-content-preview/commit/e6ef099)), closes [#1992](https://github.com/box/box-content-preview/issues/1992)
