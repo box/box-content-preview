@@ -475,6 +475,36 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             expect(videoBase.mediaControls.toggle).toBeCalled();
         });
 
+        test('should wake the react controls on touchstart when there are no legacy controls', () => {
+            const event = {
+                type: 'touchstart',
+                preventDefault: jest.fn(),
+                stopPropagation: jest.fn(),
+            };
+            videoBase.mediaControls = undefined;
+            videoBase.controls = { handleTouchStart: jest.fn() };
+
+            videoBase.pointerHandler(event);
+
+            expect(event.preventDefault).toBeCalled();
+            expect(event.stopPropagation).toBeCalled();
+            expect(videoBase.controls.handleTouchStart).toBeCalledTimes(1);
+        });
+
+        test('should only toggle the legacy controls on touchstart when both control types exist', () => {
+            const event = {
+                type: 'touchstart',
+                preventDefault: jest.fn(),
+                stopPropagation: jest.fn(),
+            };
+            videoBase.controls = { handleTouchStart: jest.fn() };
+
+            videoBase.pointerHandler(event);
+
+            expect(videoBase.mediaControls.toggle).toBeCalled();
+            expect(videoBase.controls.handleTouchStart).not.toBeCalled();
+        });
+
         test('should call handlePlayRequest on click', () => {
             jest.spyOn(videoBase, 'handlePlayRequest').mockImplementation();
 
