@@ -181,8 +181,8 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     /**
-     * Whether the host preloaded the image rep being loaded. A host preload is of the current version,
-     * so this is false when another version was requested.
+     * Whether the host marked this file's image rep as preloaded. The host preloads the current
+     * version only, so the flag is ignored when fileVersionId requests another version.
      *
      * @return {boolean}
      */
@@ -192,9 +192,9 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     /**
-     * Shows a preloaded image rep without the 320, at the size it would have after the 320: at most
-     * PLACEHOLDER_DISPLAY_SIZE, and not zoomed past its own size. Loads with the 320 as usual if the
-     * image rep fails to load.
+     * Shows a preloaded image rep directly, without the 320. It is sized as the 320 flow would show
+     * it: its own size, capped at PLACEHOLDER_DISPLAY_SIZE. Falls back to the 320 flow if the image
+     * rep fails to load.
      *
      * @param {string} contentUrl - Content URL of the image rep
      * @return {Promise}
@@ -202,16 +202,17 @@ class ImageViewer extends ImageBaseViewer {
     loadPreloadedImageRep(contentUrl) {
         this.startLoadTimer();
         return this.fetchDecodedImage(contentUrl).then(
-            fullImage => {
+            ({ blobUrl, height, width }) => {
                 if (this.isDestroyed()) {
-                    URL.revokeObjectURL(fullImage.blobUrl);
+                    URL.revokeObjectURL(blobUrl);
                     return undefined;
                 }
-                this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(fullImage.width, fullImage.height));
-                this.imageEl.src = fullImage.blobUrl;
+                this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(width, height));
+                this.imageEl.src = blobUrl;
                 super.handleAssetAndRepLoad();
                 return undefined;
             },
+            // Only a failed fetch falls back; errors while rendering go to the caller's handleAssetError.
             () => (this.isDestroyed() ? undefined : this.loadWithPlaceholder(contentUrl)),
         );
     }
@@ -532,13 +533,13 @@ class ImageViewer extends ImageBaseViewer {
             const template = representation.content.url_template;
 
             const contentUrl = this.createContentUrlV2(template, viewer.ASSET);
-            const fetched = this.api.get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() }).then(
-                () => true,
-                err => {
+            const isFetched = this.api
+                .get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() })
+                .then(() => true)
+                .catch(err => {
                     console.warn('Image prefetch failed', err); // eslint-disable-line no-console
                     return false;
-                },
-            );
+                });
 
             // Warm the 320 that loadWithPlaceholder paints first. The ORIGINAL rep (SVG, GIF, TIF)
             // has no 320 to switch to.
@@ -555,7 +556,7 @@ class ImageViewer extends ImageBaseViewer {
                 });
             }
 
-            return fetched;
+            return isFetched;
         }
 
         return Promise.resolve(undefined);
