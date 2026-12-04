@@ -1,3 +1,7 @@
+## 3.155.0 (2026-12-04)
+
+* fix(image): skip the 320 when the host preloaded the image rep (#1996) ([349cdec](https://github.com/box/box-content-preview/commit/349cdec)), closes [#1996](https://github.com/box/box-content-preview/issues/1996)
+
 ## 3.154.0 (2026-12-04)
 
 * chore(deps-dev): bump terser from 5.48.0 to 5.51.3 (#1994) ([d22ce85](https://github.com/box/box-content-preview/commit/d22ce85)), closes [#1994](https://github.com/box/box-content-preview/issues/1994)
