@@ -437,16 +437,34 @@ describe('lib/viewers/image/ImageViewer', () => {
             expect(image.displaySizeCap).toBe(600);
         });
 
-        test('should handle an asset error when the image rep fails to load', async () => {
-            const error = new Error('offline');
+        test('should load with the 320 as usual when the image rep fails to load', async () => {
             markPreloaded();
-            image.fetchDecodedImage.mockRejectedValue(error);
+            image.fetchDecodedImage.mockRejectedValueOnce(new Error('offline'));
             jest.spyOn(image, 'handleAssetError').mockImplementation();
 
             await image.load();
 
-            expect(image.handleAssetError).toHaveBeenCalledWith(error);
-            expect(image.fetchDecodedImage).not.toHaveBeenCalledWith(placeholderUrl);
+            expect(image.fetchDecodedImage).toHaveBeenCalledWith(placeholderUrl);
+            expect(image.imageEl.src).toBe('blob:320');
+            expect(image.handleAssetError).not.toHaveBeenCalled();
+        });
+
+        test('should not load with the 320 if destroyed before the image rep fails to load', async () => {
+            let rejectFullImage;
+            markPreloaded();
+            image.fetchDecodedImage.mockReturnValueOnce(
+                new Promise((resolve, reject) => {
+                    rejectFullImage = reject;
+                }),
+            );
+            jest.spyOn(image, 'loadWithPlaceholder');
+
+            const loading = image.load();
+            image.destroy();
+            rejectFullImage(new Error('offline'));
+            await loading;
+
+            expect(image.loadWithPlaceholder).not.toHaveBeenCalled();
         });
 
         test.each([

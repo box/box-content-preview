@@ -193,22 +193,27 @@ class ImageViewer extends ImageBaseViewer {
 
     /**
      * Shows a preloaded image rep without the 320, at the size it would have after the 320: at most
-     * PLACEHOLDER_DISPLAY_SIZE, and not zoomed past its own size.
+     * PLACEHOLDER_DISPLAY_SIZE, and not zoomed past its own size. Loads with the 320 as usual if the
+     * image rep fails to load.
      *
      * @param {string} contentUrl - Content URL of the image rep
      * @return {Promise}
      */
     loadPreloadedImageRep(contentUrl) {
         this.startLoadTimer();
-        return this.fetchDecodedImage(contentUrl).then(fullImage => {
-            if (this.isDestroyed()) {
-                URL.revokeObjectURL(fullImage.blobUrl);
-                return;
-            }
-            this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(fullImage.width, fullImage.height));
-            this.imageEl.src = fullImage.blobUrl;
-            super.handleAssetAndRepLoad();
-        });
+        return this.fetchDecodedImage(contentUrl).then(
+            fullImage => {
+                if (this.isDestroyed()) {
+                    URL.revokeObjectURL(fullImage.blobUrl);
+                    return undefined;
+                }
+                this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(fullImage.width, fullImage.height));
+                this.imageEl.src = fullImage.blobUrl;
+                super.handleAssetAndRepLoad();
+                return undefined;
+            },
+            () => (this.isDestroyed() ? undefined : this.loadWithPlaceholder(contentUrl)),
+        );
     }
 
     /**
