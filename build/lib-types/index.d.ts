@@ -162,7 +162,7 @@ export class Preview {
         preload?: boolean;
         sharedLink?: string;
         sharedLinkPassword?: string;
-        token: BoxToken;
+        token: string;
     }): Promise<boolean | undefined>;
 
     prefetchViewers(viewerNames?: string[]): void;
