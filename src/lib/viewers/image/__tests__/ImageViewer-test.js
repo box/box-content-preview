@@ -757,10 +757,10 @@ describe('lib/viewers/image/ImageViewer', () => {
                 },
             ],
             ['neither content nor preload is set', { content: false }, () => undefined],
-        ])('should resolve to false without fetching when %s', async (_, options, setUp) => {
+        ])('should resolve to undefined without fetching when %s', async (_, options, setUp) => {
             setUp();
 
-            await expect(image.prefetch(options)).resolves.toBe(false);
+            await expect(image.prefetch(options)).resolves.toBeUndefined();
             expect(image.api.get).not.toHaveBeenCalled();
         });
 

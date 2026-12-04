@@ -932,20 +932,20 @@ describe('lib/Preview', () => {
             await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBeUndefined();
         });
 
-        test('should resolve to false if no appropriate viewer is found', async () => {
+        test('should resolve to undefined if no appropriate viewer is found', async () => {
             jest.spyOn(loader, 'determineViewer').mockReturnValue(null);
 
-            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBe(false);
+            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBeUndefined();
         });
 
-        test('should resolve to false if determining the viewer throws', async () => {
+        test('should resolve to undefined if determining the viewer throws', async () => {
             jest.spyOn(console, 'error').mockImplementation();
             jest.spyOn(preview, 'emitPreviewError').mockImplementation();
             jest.spyOn(loader, 'determineViewer').mockImplementation(() => {
                 throw new Error('no viewer');
             });
 
-            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBe(false);
+            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBeUndefined();
         });
     });
 

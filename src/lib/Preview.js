@@ -743,8 +743,8 @@ class Preview extends EventEmitter {
      * @param {string} options.sharedLinkPassword - Shared link password
      * @param {boolean} options.preload - Is this prefetch for a preload
      * @param {string} token - Access token
-     * @return {Promise<boolean|undefined>} Whether the viewer prefetched the file's content, or
-     * undefined when the viewer does not report it
+     * @return {Promise<boolean|undefined>} Whether the viewer fetched the file's content, or undefined when
+     * nothing was fetched or the viewer does not report it
      */
     prefetch({
         fileId,
@@ -766,7 +766,7 @@ class Preview extends EventEmitter {
             loader = file ? this.getLoader(file) : null;
             viewer = loader ? loader.determineViewer(file, undefined, this.options.viewers) : null;
             if (!viewer) {
-                return Promise.resolve(false);
+                return Promise.resolve(undefined);
             }
         } catch (err) {
             const message = `Error prefetching file ID ${fileId} - ${err}`;
@@ -776,7 +776,7 @@ class Preview extends EventEmitter {
             const error = new PreviewError(ERROR_CODE.PREFETCH_FILE, message, {}, err.message);
             this.emitPreviewError(error);
 
-            return Promise.resolve(false);
+            return Promise.resolve(undefined);
         }
 
         const options = {

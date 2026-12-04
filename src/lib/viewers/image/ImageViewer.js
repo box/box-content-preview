@@ -481,7 +481,7 @@ class ImageViewer extends ImageBaseViewer {
      * Prefetches assets for an image.
      *
      * @param {boolean} [options.content] - Whether or not to prefetch rep content
-     * @return {Promise<boolean>} Whether the image rep was fetched
+     * @return {Promise<boolean|undefined>} Whether the image rep was fetched, or undefined when no fetch was attempted
      */
     prefetch({ content = true, preload = false } = {}) {
         const { file, representation, viewer } = this.options;
@@ -517,7 +517,7 @@ class ImageViewer extends ImageBaseViewer {
             return fetched;
         }
 
-        return Promise.resolve(false);
+        return Promise.resolve(undefined);
     }
 
     /**
