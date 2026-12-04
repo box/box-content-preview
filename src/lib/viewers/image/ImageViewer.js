@@ -150,7 +150,7 @@ class ImageViewer extends ImageBaseViewer {
             (this.featureEnabled('imageProgressiveLoad.enabled') && state !== STATUS_ERROR && !isSvg) ||
             (this.featureEnabled('imageConversionPlaceholder.enabled') && CONVERTING_STATES.includes(state))
         ) {
-            // A preloaded rep comes from the browser cache, so the 320 would only flash.
+            // A preloaded rep comes from the browser cache, so the 320 is not needed.
             return this.isImageRepPreloaded() && !CONVERTING_STATES.includes(state)
                 ? this.loadPreloadedImageRep(contentUrl).catch(this.handleAssetError)
                 : this.loadWithPlaceholder(contentUrl);
