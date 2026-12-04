@@ -387,6 +387,114 @@ describe('lib/viewers/image/ImageViewer', () => {
         });
     });
 
+    describe('load() when the host preloaded the image rep', () => {
+        const repTemplate = 'https://dl.example.com/representations/png_paged_2048x2048/content/{+asset_path}';
+        const placeholderUrl = 'https://dl.example.com/representations/jpg_320x320/content/{+asset_path}';
+        const flushPromises = () =>
+            new Promise(resolve => {
+                setTimeout(resolve, 0);
+            });
+        const markPreloaded = (options = {}) => {
+            image.options.fileOptions = { 1: { isImageRepPreloaded: true, ...options } };
+        };
+        let fullImage;
+
+        beforeEach(() => {
+            image.loadTimeout = 60000;
+            image.options.file.extension = 'png';
+            image.options.representation = { content: { url_template: repTemplate }, status: { state: 'success' } };
+            fullImage = { blobUrl: 'blob:2048', height: 1536, width: 2048 };
+            jest.spyOn(image, 'featureEnabled').mockImplementation(
+                feature => feature === 'imageProgressiveLoad.enabled',
+            );
+            jest.spyOn(image, 'createContentUrlV2').mockImplementation(template => template);
+            jest.spyOn(image, 'isRepresentationReady').mockReturnValue(true);
+            jest.spyOn(image, 'getRepStatus').mockReturnValue({ getPromise: () => Promise.resolve() });
+            jest.spyOn(image, 'fetchDecodedImage').mockImplementation(url =>
+                Promise.resolve(url === placeholderUrl ? { blobUrl: 'blob:320', height: 240, width: 320 } : fullImage),
+            );
+            jest.spyOn(image, 'waitForViewerLoad').mockReturnValue(new Promise(() => {}));
+        });
+
+        test('should show the image rep without the 320, capped at 920', async () => {
+            markPreloaded();
+
+            await image.load();
+
+            expect(image.fetchDecodedImage).toHaveBeenCalledWith(repTemplate);
+            expect(image.fetchDecodedImage).not.toHaveBeenCalledWith(placeholderUrl);
+            expect(image.imageEl.src).toBe('blob:2048');
+            expect(image.displaySizeCap).toBe(920);
+        });
+
+        test('should not zoom an image rep smaller than 920px past its own size', async () => {
+            fullImage = { blobUrl: 'blob:2048', height: 450, width: 600 };
+            markPreloaded();
+
+            await image.load();
+
+            expect(image.imageEl.src).toBe('blob:2048');
+            expect(image.displaySizeCap).toBe(600);
+        });
+
+        test('should handle an asset error when the image rep fails to load', async () => {
+            const error = new Error('offline');
+            markPreloaded();
+            image.fetchDecodedImage.mockRejectedValue(error);
+            jest.spyOn(image, 'handleAssetError').mockImplementation();
+
+            await image.load();
+
+            expect(image.handleAssetError).toHaveBeenCalledWith(error);
+            expect(image.fetchDecodedImage).not.toHaveBeenCalledWith(placeholderUrl);
+        });
+
+        test.each([
+            ['the host did not preload it', () => undefined],
+            [
+                'the host preloaded another file',
+                () => {
+                    image.options.fileOptions = { 2: { isImageRepPreloaded: true } };
+                },
+            ],
+            ['another version was requested', () => markPreloaded({ fileVersionId: '2' })],
+            [
+                'the image rep is still converting',
+                () => {
+                    markPreloaded();
+                    image.options.representation.status.state = 'pending';
+                },
+            ],
+        ])('should show the 320 when %s', async (_, setUp) => {
+            setUp();
+
+            await image.load();
+
+            expect(image.fetchDecodedImage).toHaveBeenCalledWith(placeholderUrl);
+            expect(image.imageEl.src).toBe('blob:320');
+        });
+
+        test('should revoke the image rep if destroyed before it finishes decoding', async () => {
+            let resolveFullImage;
+            jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+            image.fetchDecodedImage.mockReturnValue(
+                new Promise(resolve => {
+                    resolveFullImage = resolve;
+                }),
+            );
+            markPreloaded();
+
+            const loading = image.load();
+            await flushPromises();
+            image.destroy();
+            resolveFullImage(fullImage);
+            await loading;
+
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:2048');
+            expect(image.imageEl.src).not.toBe('blob:2048');
+        });
+    });
+
     describe('getPlaceholderImage()', () => {
         const placeholderUrl = 'https://dl.example.com/representations/jpg_320x320/content/';
         const decoded = { blobUrl: 'blob:copy', height: 768, width: 1024 };
@@ -732,6 +840,35 @@ describe('lib/viewers/image/ImageViewer', () => {
             image.prefetch({ content: true });
 
             expect(image.createContentUrlV2).not.toHaveBeenCalled();
+            expect(image.api.get).not.toHaveBeenCalled();
+        });
+
+        test('should resolve to true once the image rep is fetched', async () => {
+            await expect(image.prefetch({ preload: true })).resolves.toBe(true);
+        });
+
+        test('should resolve to false if the image rep fetch fails', async () => {
+            const warn = jest.spyOn(console, 'warn').mockImplementation();
+            image.api.get.mockRejectedValue(new Error('network'));
+
+            await expect(image.prefetch({ preload: true })).resolves.toBe(false);
+            expect(warn).toHaveBeenCalledWith('Image prefetch failed', expect.any(Error));
+        });
+
+        test.each([
+            ['the rep is not ready', { preload: true }, () => image.isRepresentationReady.mockReturnValue(false)],
+            [
+                'the file is watermarked',
+                { preload: true },
+                () => {
+                    image.options.file.watermark_info = { is_watermarked: true };
+                },
+            ],
+            ['neither content nor preload is set', { content: false }, () => undefined],
+        ])('should resolve to undefined without fetching when %s', async (_, options, setUp) => {
+            setUp();
+
+            await expect(image.prefetch(options)).resolves.toBeUndefined();
             expect(image.api.get).not.toHaveBeenCalled();
         });
 

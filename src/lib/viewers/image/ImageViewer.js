@@ -32,6 +32,8 @@ const PLACEHOLDER_BYTES_PER_PIXEL = 0.5;
 const CONVERTING_STATES = [STATUS_NONE, STATUS_PENDING];
 const REP_PATH_PATTERN = /representations\/[^/]+/;
 const NO_PLACEHOLDER_EXTENSIONS = ['svg', 'gif', 'tif', 'tiff'];
+// File option a host sets once it has preloaded the current version's image rep.
+const FILE_OPTION_IMAGE_REP_PRELOADED = 'isImageRepPreloaded';
 
 class ImageViewer extends ImageBaseViewer {
     /** @inheritdoc */
@@ -148,7 +150,10 @@ class ImageViewer extends ImageBaseViewer {
             (this.featureEnabled('imageProgressiveLoad.enabled') && state !== STATUS_ERROR && !isSvg) ||
             (this.featureEnabled('imageConversionPlaceholder.enabled') && CONVERTING_STATES.includes(state))
         ) {
-            return this.loadWithPlaceholder(contentUrl);
+            // A preloaded rep comes from the browser cache, so the 320 would only flash.
+            return this.isImageRepPreloaded() && !CONVERTING_STATES.includes(state)
+                ? this.loadPreloadedImageRep(contentUrl).catch(this.handleAssetError)
+                : this.loadWithPlaceholder(contentUrl);
         }
 
         return this.getRepStatus()
@@ -171,6 +176,37 @@ class ImageViewer extends ImageBaseViewer {
                 return;
             }
             this.imageEl.src = blobUrl;
+            super.handleAssetAndRepLoad();
+        });
+    }
+
+    /**
+     * Whether the host preloaded the image rep being loaded. A host preload is of the current version,
+     * so this is false when another version was requested.
+     *
+     * @return {boolean}
+     */
+    isImageRepPreloaded() {
+        const fileOptions = getProp(this.options, ['fileOptions', getProp(this.options, 'file.id')]);
+        return fileOptions?.[FILE_OPTION_IMAGE_REP_PRELOADED] === true && !fileOptions.fileVersionId;
+    }
+
+    /**
+     * Shows a preloaded image rep without the 320, at the size it would have after the 320: at most
+     * PLACEHOLDER_DISPLAY_SIZE, and not zoomed past its own size.
+     *
+     * @param {string} contentUrl - Content URL of the image rep
+     * @return {Promise}
+     */
+    loadPreloadedImageRep(contentUrl) {
+        this.startLoadTimer();
+        return this.fetchDecodedImage(contentUrl).then(fullImage => {
+            if (this.isDestroyed()) {
+                URL.revokeObjectURL(fullImage.blobUrl);
+                return;
+            }
+            this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(fullImage.width, fullImage.height));
+            this.imageEl.src = fullImage.blobUrl;
             super.handleAssetAndRepLoad();
         });
     }
@@ -481,7 +517,7 @@ class ImageViewer extends ImageBaseViewer {
      * Prefetches assets for an image.
      *
      * @param {boolean} [options.content] - Whether or not to prefetch rep content
-     * @return {void}
+     * @return {Promise<boolean|undefined>} Whether the image rep was fetched, or undefined when no fetch was attempted
      */
     prefetch({ content = true, preload = false } = {}) {
         const { file, representation, viewer } = this.options;
@@ -491,9 +527,13 @@ class ImageViewer extends ImageBaseViewer {
             const template = representation.content.url_template;
 
             const contentUrl = this.createContentUrlV2(template, viewer.ASSET);
-            this.api.get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() }).catch(err => {
-                console.warn('Image prefetch failed', err); // eslint-disable-line no-console
-            });
+            const fetched = this.api.get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() }).then(
+                () => true,
+                err => {
+                    console.warn('Image prefetch failed', err); // eslint-disable-line no-console
+                    return false;
+                },
+            );
 
             // Warm the 320 that loadWithPlaceholder paints first. The ORIGINAL rep (SVG, GIF, TIF)
             // has no 320 to switch to.
@@ -509,7 +549,11 @@ class ImageViewer extends ImageBaseViewer {
                     console.warn('Image placeholder prefetch failed', err); // eslint-disable-line no-console
                 });
             }
+
+            return fetched;
         }
+
+        return Promise.resolve(undefined);
     }
 
     /**
