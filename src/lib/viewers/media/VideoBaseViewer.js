@@ -743,6 +743,9 @@ class VideoBaseViewer extends MediaBaseViewer {
 
             if (this.mediaControls) {
                 this.mediaControls.toggle();
+            } else if (this.controls) {
+                // React controls listen on an ancestor that this handler stops; wake them here instead
+                this.controls.handleTouchStart();
             }
         } else if (event.type === 'click') {
             this.handlePlayRequest();
