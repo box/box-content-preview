@@ -1,3 +1,9 @@
+## 3.154.0 (2026-12-04)
+
+* chore(deps-dev): bump terser from 5.48.0 to 5.51.3 (#1994) ([d22ce85](https://github.com/box/box-content-preview/commit/d22ce85)), closes [#1994](https://github.com/box/box-content-preview/issues/1994)
+* chore(deps): bump cross-spawn from 6.0.6 to 6.0.10 (#1995) ([6e03ec0](https://github.com/box/box-content-preview/commit/6e03ec0)), closes [#1995](https://github.com/box/box-content-preview/issues/1995)
+* chore(deps): bump webpack-dev-middleware from 7.4.5 to 7.4.6 (#1993) ([17ac7d8](https://github.com/box/box-content-preview/commit/17ac7d8)), closes [#1993](https://github.com/box/box-content-preview/issues/1993)
+
 ## 3.153.0 (2026-12-03)
 
 * fix(image): keep the 320 from zooming past the image rep's size (#1990) ([9347ebc](https://github.com/box/box-content-preview/commit/9347ebc)), closes [#1990](https://github.com/box/box-content-preview/issues/1990)
