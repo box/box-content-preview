@@ -903,6 +903,50 @@ describe('lib/Preview', () => {
 
             preview.prefetch({ fileId, token, sharedLink, sharedLinkPassword, preload: true });
         });
+
+        test.each([true, false])('should resolve to the result of the viewer prefetch, %s', async result => {
+            viewer = {
+                CONSTRUCTOR: function constr() {
+                    return { prefetch: () => Promise.resolve(result) };
+                },
+            };
+            jest.spyOn(loader, 'determineViewer').mockReturnValue(viewer);
+
+            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBe(result);
+        });
+
+        test('should resolve to undefined if the viewer prefetch does not report a result', async () => {
+            viewer = {
+                CONSTRUCTOR: function constr() {
+                    return { prefetch: () => undefined };
+                },
+            };
+            jest.spyOn(loader, 'determineViewer').mockReturnValue(viewer);
+
+            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBeUndefined();
+        });
+
+        test('should resolve to undefined if the viewer has no prefetch function', async () => {
+            jest.spyOn(loader, 'determineViewer').mockReturnValue(viewer);
+
+            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBeUndefined();
+        });
+
+        test('should resolve to false if no appropriate viewer is found', async () => {
+            jest.spyOn(loader, 'determineViewer').mockReturnValue(null);
+
+            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBe(false);
+        });
+
+        test('should resolve to false if determining the viewer throws', async () => {
+            jest.spyOn(console, 'error').mockImplementation();
+            jest.spyOn(preview, 'emitPreviewError').mockImplementation();
+            jest.spyOn(loader, 'determineViewer').mockImplementation(() => {
+                throw new Error('no viewer');
+            });
+
+            await expect(preview.prefetch({ fileId, token, preload: true })).resolves.toBe(false);
+        });
     });
 
     describe('prefetchViewers()', () => {

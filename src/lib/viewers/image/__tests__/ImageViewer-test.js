@@ -735,6 +735,35 @@ describe('lib/viewers/image/ImageViewer', () => {
             expect(image.api.get).not.toHaveBeenCalled();
         });
 
+        test('should resolve to true once the image rep is fetched', async () => {
+            await expect(image.prefetch({ preload: true })).resolves.toBe(true);
+        });
+
+        test('should resolve to false if the image rep fetch fails', async () => {
+            const warn = jest.spyOn(console, 'warn').mockImplementation();
+            image.api.get.mockRejectedValue(new Error('network'));
+
+            await expect(image.prefetch({ preload: true })).resolves.toBe(false);
+            expect(warn).toHaveBeenCalledWith('Image prefetch failed', expect.any(Error));
+        });
+
+        test.each([
+            ['the rep is not ready', { preload: true }, () => image.isRepresentationReady.mockReturnValue(false)],
+            [
+                'the file is watermarked',
+                { preload: true },
+                () => {
+                    image.options.file.watermark_info = { is_watermarked: true };
+                },
+            ],
+            ['neither content nor preload is set', { content: false }, () => undefined],
+        ])('should resolve to false without fetching when %s', async (_, options, setUp) => {
+            setUp();
+
+            await expect(image.prefetch(options)).resolves.toBe(false);
+            expect(image.api.get).not.toHaveBeenCalled();
+        });
+
         describe('with imageProgressiveLoad', () => {
             const fullUrl = 'https://example.com/full.png';
             const placeholderUrl = 'https://example.com/320.jpg';

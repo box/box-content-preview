@@ -153,6 +153,18 @@ export class Preview {
 
     disableHotkeys(): void;
 
+    /** Resolves to whether the viewer prefetched the file's content, or undefined when it does not report it. */
+    prefetch(options: {
+        docFirstPagesConfig?: Record<string, unknown> | null;
+        fileId?: string;
+        fileVersionId?: string;
+        isDocFirstPrefetchEnabled?: boolean;
+        preload?: boolean;
+        sharedLink?: string;
+        sharedLinkPassword?: string;
+        token: BoxToken;
+    }): Promise<boolean | undefined>;
+
     prefetchViewers(viewerNames?: string[]): void;
 
     loadViewers(viewerNames?: string[]): void;

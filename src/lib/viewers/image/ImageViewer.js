@@ -481,7 +481,7 @@ class ImageViewer extends ImageBaseViewer {
      * Prefetches assets for an image.
      *
      * @param {boolean} [options.content] - Whether or not to prefetch rep content
-     * @return {void}
+     * @return {Promise<boolean>} Whether the image rep was fetched
      */
     prefetch({ content = true, preload = false } = {}) {
         const { file, representation, viewer } = this.options;
@@ -491,9 +491,13 @@ class ImageViewer extends ImageBaseViewer {
             const template = representation.content.url_template;
 
             const contentUrl = this.createContentUrlV2(template, viewer.ASSET);
-            this.api.get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() }).catch(err => {
-                console.warn('Image prefetch failed', err); // eslint-disable-line no-console
-            });
+            const fetched = this.api.get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() }).then(
+                () => true,
+                err => {
+                    console.warn('Image prefetch failed', err); // eslint-disable-line no-console
+                    return false;
+                },
+            );
 
             // Warm the 320 that loadWithPlaceholder paints first. The ORIGINAL rep (SVG, GIF, TIF)
             // has no 320 to switch to.
@@ -509,7 +513,11 @@ class ImageViewer extends ImageBaseViewer {
                     console.warn('Image placeholder prefetch failed', err); // eslint-disable-line no-console
                 });
             }
+
+            return fetched;
         }
+
+        return Promise.resolve(false);
     }
 
     /**
