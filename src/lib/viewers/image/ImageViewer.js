@@ -202,18 +202,45 @@ class ImageViewer extends ImageBaseViewer {
     loadPreloadedImageRep(contentUrl) {
         this.startLoadTimer();
         return this.fetchDecodedImage(contentUrl).then(
-            ({ blobUrl, height, width }) => {
-                if (this.isDestroyed()) {
-                    URL.revokeObjectURL(blobUrl);
-                    return undefined;
-                }
-                this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(width, height));
-                this.imageEl.src = blobUrl;
-                super.handleAssetAndRepLoad();
+            fullImage => {
+                this.showImageRep(fullImage);
                 return undefined;
             },
             // Only a failed fetch falls back; errors while rendering go to the caller's handleAssetError.
             () => (this.isDestroyed() ? undefined : this.loadWithPlaceholder(contentUrl)),
+        );
+    }
+
+    /**
+     * Shows the decoded image rep without a placeholder, at its own size capped at
+     * PLACEHOLDER_DISPLAY_SIZE. Revokes it instead when the viewer was destroyed.
+     *
+     * @param {Object} fullImage - blobUrl, width and height of the decoded image rep
+     * @return {void}
+     */
+    showImageRep({ blobUrl, height, width }) {
+        if (this.isDestroyed()) {
+            URL.revokeObjectURL(blobUrl);
+            return;
+        }
+        this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(width, height));
+        this.imageEl.src = blobUrl;
+        super.handleAssetAndRepLoad();
+    }
+
+    /**
+     * Whether to request the image rep together with the 320 rather than after it. Only when the
+     * 320 comes from the network too: the host passed no placeholder and the image rep is ready.
+     *
+     * @param {string|null} placeholderUrl - Content URL of the 320, or null when the rep has none
+     * @return {boolean}
+     */
+    shouldFetchImageRepWithPlaceholder(placeholderUrl) {
+        return (
+            !!placeholderUrl &&
+            this.featureEnabled('imageProgressiveLoad.enabled') &&
+            this.isRepresentationReady(this.options.representation) &&
+            !this.isHostPlaceholderForFile(this.getViewerOption('placeholder'))
         );
     }
 
@@ -233,6 +260,10 @@ class ImageViewer extends ImageBaseViewer {
             ? this.createContentUrlV2(repTemplate.replace(REP_PATH_PATTERN, `representations/${PLACEHOLDER_REP}`))
             : null;
 
+        if (this.shouldFetchImageRepWithPlaceholder(placeholderUrl)) {
+            return this.loadWithPlaceholderInParallel(contentUrl, placeholderUrl);
+        }
+
         // Passing the representation keeps conversionpending from reaching the host, which would
         // show its loading indicator over the placeholder.
         const repReady = this.getRepStatus(representation).getPromise();
@@ -251,28 +282,8 @@ class ImageViewer extends ImageBaseViewer {
                         URL.revokeObjectURL(placeholder.blobUrl);
                         return;
                     }
-                    this.displaySizeCap = this.featureEnabled('imageProgressiveLoad.enabled')
-                        ? this.estimatePlaceholderDisplaySize(placeholder)
-                        : PLACEHOLDER_DISPLAY_SIZE;
-                    this.startLoadTimer();
-                    this.imageEl.src = placeholder.blobUrl;
-                    super.handleAssetAndRepLoad();
-
-                    repReady
-                        .then(() => this.fetchDecodedImage(contentUrl))
-                        .then(fullImage => {
-                            if (this.isDestroyed()) {
-                                URL.revokeObjectURL(fullImage.blobUrl);
-                                return undefined;
-                            }
-                            // destroy() removes the load listener, so it revokes this if the wait never ends.
-                            this.pendingFullImageUrl = fullImage.blobUrl;
-                            return this.waitForViewerLoad().then(() => this.swapInFullImage(fullImage));
-                        })
-                        .catch(err => {
-                            // The placeholder stays on screen.
-                            console.warn('Image rep failed to load after the placeholder', err); // eslint-disable-line no-console
-                        });
+                    this.showPlaceholder(placeholder);
+                    this.swapInImageRep(repReady.then(() => this.fetchDecodedImage(contentUrl)));
                 },
                 () => {
                     if (!isRepReady) {
@@ -282,6 +293,92 @@ class ImageViewer extends ImageBaseViewer {
                 },
             )
             .catch(this.handleAssetError);
+    }
+
+    /**
+     * Requests the 320 and the image rep together, and shows whichever arrives first. A 320 that
+     * arrives first is swapped for the image rep as usual; one that arrives after the image rep is
+     * dropped. When the 320 fails, the image rep is shown once it arrives.
+     *
+     * @param {string} contentUrl - Content URL of the image rep
+     * @param {string} placeholderUrl - Content URL of the 320
+     * @return {Promise}
+     */
+    loadWithPlaceholderInParallel(contentUrl, placeholderUrl) {
+        const imageRepRequest = this.fetchDecodedImage(contentUrl);
+        let shownImage = null;
+
+        const loading = this.getPlaceholderImage(placeholderUrl)
+            .then(
+                placeholder => {
+                    if (shownImage || this.isDestroyed()) {
+                        URL.revokeObjectURL(placeholder.blobUrl);
+                        return undefined;
+                    }
+                    shownImage = 'placeholder';
+                    this.showPlaceholder(placeholder);
+                    this.swapInImageRep(imageRepRequest);
+                    return undefined;
+                },
+                // Shown by the handler below; its failure still reaches handleAssetError.
+                () => imageRepRequest,
+            )
+            .catch(this.handleAssetError);
+
+        // Attached after the 320's handler, so a 320 that settles first is shown first.
+        imageRepRequest.then(
+            fullImage => {
+                if (shownImage === 'placeholder') {
+                    return;
+                }
+                shownImage = 'imageRep';
+                if (!this.isDestroyed()) {
+                    this.startLoadTimer();
+                }
+                this.showImageRep(fullImage);
+            },
+            () => undefined,
+        );
+
+        return loading;
+    }
+
+    /**
+     * Shows the decoded 320, zoomed to the size the image rep is expected to have.
+     *
+     * @param {Object} placeholder - blobUrl, width and height of the decoded 320
+     * @return {void}
+     */
+    showPlaceholder(placeholder) {
+        this.displaySizeCap = this.featureEnabled('imageProgressiveLoad.enabled')
+            ? this.estimatePlaceholderDisplaySize(placeholder)
+            : PLACEHOLDER_DISPLAY_SIZE;
+        this.startLoadTimer();
+        this.imageEl.src = placeholder.blobUrl;
+        super.handleAssetAndRepLoad();
+    }
+
+    /**
+     * Swaps the image rep in over the 320 once its request resolves and the viewer has loaded. A
+     * failed request keeps the 320 on screen.
+     *
+     * @param {Promise<Object>} imageRepRequest - Resolves to the decoded image rep
+     * @return {void}
+     */
+    swapInImageRep(imageRepRequest) {
+        imageRepRequest
+            .then(fullImage => {
+                if (this.isDestroyed()) {
+                    URL.revokeObjectURL(fullImage.blobUrl);
+                    return undefined;
+                }
+                // destroy() removes the load listener, so it revokes this if the wait never ends.
+                this.pendingFullImageUrl = fullImage.blobUrl;
+                return this.waitForViewerLoad().then(() => this.swapInFullImage(fullImage));
+            })
+            .catch(err => {
+                console.warn('Image rep failed to load after the placeholder', err); // eslint-disable-line no-console
+            });
     }
 
     /**

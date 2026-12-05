@@ -513,6 +513,178 @@ describe('lib/viewers/image/ImageViewer', () => {
         });
     });
 
+    describe('load() when the 320 and the image rep both come from the network', () => {
+        const repTemplate = 'https://dl.example.com/representations/png_paged_2048x2048/content/{+asset_path}';
+        const placeholderUrl = 'https://dl.example.com/representations/jpg_320x320/content/{+asset_path}';
+        const flushPromises = () =>
+            new Promise(resolve => {
+                setTimeout(resolve, 0);
+            });
+        const defer = () => {
+            const deferred = {};
+            deferred.promise = new Promise((resolve, reject) => {
+                deferred.resolve = resolve;
+                deferred.reject = reject;
+            });
+            return deferred;
+        };
+        const placeholder = { blobUrl: 'blob:320', height: 240, width: 320 };
+        let fullImage;
+        let placeholderRequest;
+        let fullImageRequest;
+
+        beforeEach(() => {
+            image.loadTimeout = 60000;
+            image.options.file.extension = 'png';
+            image.options.representation = { content: { url_template: repTemplate }, status: { state: 'success' } };
+            fullImage = { blobUrl: 'blob:2048', height: 1536, width: 2048 };
+            placeholderRequest = defer();
+            fullImageRequest = defer();
+            jest.spyOn(image, 'featureEnabled').mockImplementation(
+                feature => feature === 'imageProgressiveLoad.enabled',
+            );
+            jest.spyOn(image, 'createContentUrlV2').mockImplementation(template => template);
+            jest.spyOn(image, 'isRepresentationReady').mockReturnValue(true);
+            jest.spyOn(image, 'getRepStatus').mockReturnValue({ getPromise: () => Promise.resolve() });
+            jest.spyOn(image, 'fetchDecodedImage').mockImplementation(url =>
+                url === placeholderUrl ? placeholderRequest.promise : fullImageRequest.promise,
+            );
+            jest.spyOn(image, 'waitForViewerLoad').mockResolvedValue();
+            jest.spyOn(image, 'swapInFullImage').mockImplementation();
+            jest.spyOn(image, 'handleAssetError').mockImplementation();
+            jest.spyOn(image, 'emit');
+            jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+        });
+
+        test('should request the image rep together with the 320', () => {
+            image.load();
+
+            expect(image.fetchDecodedImage).toHaveBeenCalledWith(placeholderUrl);
+            expect(image.fetchDecodedImage).toHaveBeenCalledWith(repTemplate);
+        });
+
+        test('should show the 320 first when it arrives first, then swap in the same image rep request', async () => {
+            const loading = image.load();
+            placeholderRequest.resolve(placeholder);
+            await loading;
+
+            expect(image.imageEl.src).toBe('blob:320');
+            expect(image.swapInFullImage).not.toHaveBeenCalled();
+
+            fullImageRequest.resolve(fullImage);
+            await flushPromises();
+
+            expect(image.swapInFullImage).toHaveBeenCalledWith(fullImage);
+            expect(image.fetchDecodedImage.mock.calls.filter(([url]) => url === repTemplate)).toHaveLength(1);
+        });
+
+        test.each([
+            ['at most 920px', 1536, 2048, 920],
+            ['at its own size when smaller than 920px', 450, 600, 600],
+        ])('should show the image rep without the 320 when it arrives first, %s', async (_, height, width, cap) => {
+            fullImage = { blobUrl: 'blob:2048', height, width };
+            const loading = image.load();
+            fullImageRequest.resolve(fullImage);
+            await flushPromises();
+
+            expect(image.imageEl.src).toBe('blob:2048');
+            expect(image.displaySizeCap).toBe(cap);
+
+            placeholderRequest.resolve(placeholder);
+            await loading;
+
+            expect(image.imageEl.src).toBe('blob:2048');
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:320');
+            expect(image.swapInFullImage).not.toHaveBeenCalled();
+        });
+
+        test('should show the image rep request when the 320 fails, without requesting it again', async () => {
+            jest.spyOn(image, 'loadContent');
+            const loading = image.load();
+            placeholderRequest.reject(new Error('offline'));
+            await flushPromises();
+            fullImageRequest.resolve(fullImage);
+            await loading;
+            await flushPromises();
+
+            expect(image.imageEl.src).toBe('blob:2048');
+            expect(image.loadContent).not.toHaveBeenCalled();
+            expect(image.emit).not.toHaveBeenCalledWith(VIEWER_EVENT.conversionPending);
+            expect(image.handleAssetError).not.toHaveBeenCalled();
+        });
+
+        test('should show the asset error when both the 320 and the image rep fail', async () => {
+            const error = new Error('offline');
+            const loading = image.load();
+            placeholderRequest.reject(new Error('offline'));
+            fullImageRequest.reject(error);
+            await loading;
+
+            expect(image.handleAssetError).toHaveBeenCalledWith(error);
+        });
+
+        test('should keep the 320 when the image rep fails after it is shown', async () => {
+            const loading = image.load();
+            placeholderRequest.resolve(placeholder);
+            await loading;
+            fullImageRequest.reject(new Error('offline'));
+            await flushPromises();
+
+            expect(image.imageEl.src).toBe('blob:320');
+            expect(image.handleAssetError).not.toHaveBeenCalled();
+        });
+
+        test('should revoke both images when destroyed before either arrives', async () => {
+            const loading = image.load();
+            image.destroy();
+            fullImageRequest.resolve(fullImage);
+            placeholderRequest.resolve(placeholder);
+            await loading;
+            await flushPromises();
+
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:2048');
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:320');
+            expect(image.swapInFullImage).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            [
+                'the host passed a placeholder for the file',
+                () => {
+                    jest.spyOn(image, 'isHostPlaceholderForFile').mockReturnValue(true);
+                    jest.spyOn(image, 'getPlaceholderImage').mockReturnValue(placeholderRequest.promise);
+                },
+            ],
+            [
+                'the image rep is still converting',
+                () => {
+                    image.options.representation.status.state = 'pending';
+                    image.isRepresentationReady.mockReturnValue(false);
+                },
+            ],
+            [
+                'imageProgressiveLoad is off',
+                () => {
+                    image.options.representation.status.state = 'pending';
+                    image.featureEnabled.mockImplementation(
+                        feature => feature === 'imageConversionPlaceholder.enabled',
+                    );
+                },
+            ],
+        ])('should request the image rep only after the 320 when %s', async (_, setUp) => {
+            setUp();
+            image.load();
+            await flushPromises();
+
+            expect(image.fetchDecodedImage).not.toHaveBeenCalledWith(repTemplate);
+
+            placeholderRequest.resolve(placeholder);
+            await flushPromises();
+
+            expect(image.fetchDecodedImage).toHaveBeenCalledWith(repTemplate);
+        });
+    });
+
     describe('getPlaceholderImage()', () => {
         const placeholderUrl = 'https://dl.example.com/representations/jpg_320x320/content/';
         const decoded = { blobUrl: 'blob:copy', height: 768, width: 1024 };
