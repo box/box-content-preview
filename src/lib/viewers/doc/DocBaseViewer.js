@@ -2757,7 +2757,9 @@ class DocBaseViewer extends BaseViewer {
     handleAnnotationCreatorChangeEvent({ status, type }) {
         this.processAnnotationModeChange(this.annotationControlsFSM.transition(status, type));
 
-        if (ANNOTATION_DRAFT_OPEN_STATUSES.includes(status)) {
+        if (status === 'started' && type === AnnotationMode.DRAWING) {
+            this.setAnnotationDraftOpen(false);
+        } else if (ANNOTATION_DRAFT_OPEN_STATUSES.includes(status)) {
             this.setAnnotationDraftOpen(true);
         } else if (ANNOTATION_DRAFT_CLOSED_STATUSES.includes(status)) {
             this.setAnnotationDraftOpen(false);

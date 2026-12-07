@@ -2024,6 +2024,16 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     expect(docBase.pdfViewer.setDocument).not.toBeCalled();
                 });
 
+                test('should not hold the swap while drawing strokes, even after every stroke is deleted', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: 'drawing' });
+
+                    docBase.swapToOcrPdf(ocrPdfRep);
+                    resolveDoc(doc);
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
                 test('should attach the held ocr_pdf once the draft is cancelled', async () => {
                     docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
                     docBase.swapToOcrPdf(ocrPdfRep);
@@ -5928,6 +5938,23 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                     expect(docBase.isAnnotationPopupOpen()).toBe(false);
                 });
+            });
+
+            test('should not mark a draft as open while drawing strokes before the comment box opens', () => {
+                docBase.processAnnotationModeChange = jest.fn();
+
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: AnnotationMode.DRAWING });
+
+                expect(docBase.isAnnotationPopupOpen()).toBe(false);
+            });
+
+            test('should mark the draft as closed when a staged drawing goes back to drawing strokes', () => {
+                docBase.processAnnotationModeChange = jest.fn();
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: AnnotationMode.DRAWING });
+
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: AnnotationMode.DRAWING });
+
+                expect(docBase.isAnnotationPopupOpen()).toBe(false);
             });
 
             test('should keep the annotation draft open on an unrelated status', () => {
