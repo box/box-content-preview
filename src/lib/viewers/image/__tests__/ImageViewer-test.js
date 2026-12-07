@@ -598,16 +598,29 @@ describe('lib/viewers/image/ImageViewer', () => {
             expect(image.swapInFullImage).not.toHaveBeenCalled();
         });
 
-        test('should show the image rep request when the 320 fails, without requesting it again', async () => {
+        test('should start the load timer when the image rep is shown first, not when the requests start', async () => {
+            jest.spyOn(image, 'startLoadTimer');
+            image.load();
+
+            expect(image.startLoadTimer).not.toHaveBeenCalled();
+
+            fullImageRequest.resolve(fullImage);
+            await flushPromises();
+
+            expect(image.startLoadTimer).toHaveBeenCalledTimes(1);
+        });
+
+        test('should show the image rep at most 920px when the 320 fails, without requesting it again', async () => {
             jest.spyOn(image, 'loadContent');
             const loading = image.load();
             placeholderRequest.reject(new Error('offline'));
             await flushPromises();
             fullImageRequest.resolve(fullImage);
-            await loading;
+            await expect(loading).resolves.toBeUndefined();
             await flushPromises();
 
             expect(image.imageEl.src).toBe('blob:2048');
+            expect(image.displaySizeCap).toBe(920);
             expect(image.loadContent).not.toHaveBeenCalled();
             expect(image.emit).not.toHaveBeenCalledWith(VIEWER_EVENT.conversionPending);
             expect(image.handleAssetError).not.toHaveBeenCalled();
@@ -632,6 +645,63 @@ describe('lib/viewers/image/ImageViewer', () => {
 
             expect(image.imageEl.src).toBe('blob:320');
             expect(image.handleAssetError).not.toHaveBeenCalled();
+        });
+
+        test('should show the 320 when the image rep fails before it arrives', async () => {
+            const loading = image.load();
+            fullImageRequest.reject(new Error('offline'));
+            await flushPromises();
+            placeholderRequest.resolve(placeholder);
+            await loading;
+            await flushPromises();
+
+            expect(image.imageEl.src).toBe('blob:320');
+            expect(image.swapInFullImage).not.toHaveBeenCalled();
+            expect(image.handleAssetError).not.toHaveBeenCalled();
+        });
+
+        test('should keep the image rep when the 320 fails after it is shown', async () => {
+            const loading = image.load();
+            fullImageRequest.resolve(fullImage);
+            await flushPromises();
+            placeholderRequest.reject(new Error('offline'));
+            await loading;
+
+            expect(image.imageEl.src).toBe('blob:2048');
+            expect(image.handleAssetError).not.toHaveBeenCalled();
+        });
+
+        test('should show the asset error when showing the image rep throws', async () => {
+            const error = new Error('render failed');
+            jest.spyOn(image, 'showImageRep').mockImplementation(() => {
+                throw error;
+            });
+            const loading = image.load();
+            fullImageRequest.resolve(fullImage);
+            await flushPromises();
+            placeholderRequest.resolve(placeholder);
+            await loading;
+
+            expect(image.handleAssetError).toHaveBeenCalledTimes(1);
+            expect(image.handleAssetError).toHaveBeenCalledWith(error);
+        });
+
+        test('should revoke the image rep when showing the 320 throws', async () => {
+            const error = new Error('render failed');
+            image.handleAssetError.mockImplementation(() => {
+                image.destroyed = true;
+            });
+            jest.spyOn(image, 'showPlaceholder').mockImplementation(() => {
+                throw error;
+            });
+            const loading = image.load();
+            placeholderRequest.resolve(placeholder);
+            await loading;
+            fullImageRequest.resolve(fullImage);
+            await flushPromises();
+
+            expect(image.handleAssetError).toHaveBeenCalledWith(error);
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:2048');
         });
 
         test('should revoke both images when destroyed before either arrives', async () => {
@@ -671,7 +741,7 @@ describe('lib/viewers/image/ImageViewer', () => {
                     );
                 },
             ],
-        ])('should request the image rep only after the 320 when %s', async (_, setUp) => {
+        ])('should request the image rep only after the placeholder when %s', async (_, setUp) => {
             setUp();
             image.load();
             await flushPromises();
