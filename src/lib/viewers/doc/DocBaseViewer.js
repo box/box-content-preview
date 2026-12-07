@@ -124,6 +124,8 @@ const MAX_OPERATION_PAGES = 5; // Check only the first 5 pages
 const MAX_OPERATIONS_ERROR_MESSAGE = 'Too many drawing operations';
 const EXTENSIONS_WITH_OPERATION_LIMIT = ['dwg', 'numbers', 'xlsx'];
 const OCR_PDF_POLL_BACKOFF = { factor: 1.5, maxIntervalMs: 10000, maxWaitMs: 10 * 60 * 1000 };
+const ANNOTATION_DRAFT_OPEN_STATUSES = ['create', 'update', 'started', 'staged'];
+const ANNOTATION_DRAFT_CLOSED_STATUSES = ['cancel', 'init'];
 
 /** Resolves true when the first maxPages pages exceed operationLimit drawing operations. */
 export function checkPdfOperationLimit(doc, maxPages = MAX_OPERATION_PAGES, operationLimit = MAX_OPERATIONS) {
@@ -187,8 +189,10 @@ class DocBaseViewer extends BaseViewer {
         this.handleAnnotationColorChange = this.handleAnnotationColorChange.bind(this);
         this.handleAnnotationControlsClick = this.handleAnnotationControlsClick.bind(this);
         this.handleAnnotationControlsEscape = this.handleAnnotationControlsEscape.bind(this);
+        this.handleAnnotationActiveChangeEvent = this.handleAnnotationActiveChangeEvent.bind(this);
         this.handleAnnotationCreateEvent = this.handleAnnotationCreateEvent.bind(this);
         this.handleAnnotationCreatorChangeEvent = this.handleAnnotationCreatorChangeEvent.bind(this);
+        this.handleAnnotationModeChangeEvent = this.handleAnnotationModeChangeEvent.bind(this);
         this.handleDocElKeydown = this.handleDocElKeydown.bind(this);
         this.handleGalleryZoomGesture = this.handleGalleryZoomGesture.bind(this);
         this.handlePageSubmit = this.handlePageSubmit.bind(this);
@@ -357,6 +361,15 @@ class DocBaseViewer extends BaseViewer {
                 // Ignore these errors
             }
             this.ocrSwapLoadingTask = null;
+        }
+
+        if (this.pendingOcrSwap) {
+            try {
+                this.pendingOcrSwap.loadingTask.destroy();
+            } catch (e) {
+                // Ignore these errors
+            }
+            this.pendingOcrSwap = null;
         }
 
         // Clean up and detach the PDF.js document so retained viewer instances
@@ -901,40 +914,8 @@ class DocBaseViewer extends BaseViewer {
 
                 limitMarkedContentNesting(doc);
 
-                const fallbackState = {
-                    doc: this.doc,
-                    pdfLoadingTask: this.pdfLoadingTask,
-                    pdfUrl: this.pdfUrl,
-                    representation: this.options.representation,
-                };
-
-                this.pendingSwapViewState = {
-                    page: this.pdfViewer.currentPageNumber,
-                    scale: this.pdfViewer.currentScaleValue,
-                    rotation: this.rotationAngle,
-                    location: this.pdfViewer._location,
-                };
-
-                try {
-                    this.options.representation = ocrPdfRep;
-                    this.pdfUrl = pdfUrl;
-                    this.pdfLoadingTask = swapLoadingTask;
-                    this.pdfLinkService.setDocument(doc, pdfUrl);
-                    this.pdfViewer.setDocument(doc);
-                } catch (err) {
-                    this.restoreFallbackDocument(fallbackState);
-                    throw err;
-                }
-
-                this.doc = doc;
-
-                if (fallbackState.pdfLoadingTask) {
-                    try {
-                        fallbackState.pdfLoadingTask.destroy();
-                    } catch (e) {
-                        // Ignore these errors
-                    }
-                }
+                this.pendingOcrSwap = { doc, loadingTask: swapLoadingTask, pdfUrl, representation: ocrPdfRep };
+                this.attachPendingOcrSwap();
             })
             .catch(err => {
                 swapLoadingTask.destroy();
@@ -945,6 +926,66 @@ class DocBaseViewer extends BaseViewer {
             .finally(() => {
                 this.ocrSwapLoadingTask = null;
             });
+    }
+
+    attachPendingOcrSwap() {
+        const pendingSwap = this.pendingOcrSwap;
+        if (!pendingSwap || this.isDestroyed() || this.isAnnotationPopupOpen()) {
+            return;
+        }
+
+        this.pendingOcrSwap = null;
+
+        const { doc, loadingTask, pdfUrl, representation } = pendingSwap;
+        const fallbackState = {
+            doc: this.doc,
+            pdfLoadingTask: this.pdfLoadingTask,
+            pdfUrl: this.pdfUrl,
+            representation: this.options.representation,
+        };
+
+        this.pendingSwapViewState = {
+            page: this.pdfViewer.currentPageNumber,
+            scale: this.pdfViewer.currentScaleValue,
+            rotation: this.rotationAngle,
+            location: this.pdfViewer._location,
+        };
+
+        try {
+            this.options.representation = representation;
+            this.pdfUrl = pdfUrl;
+            this.pdfLoadingTask = loadingTask;
+            this.pdfLinkService.setDocument(doc, pdfUrl);
+            this.pdfViewer.setDocument(doc);
+        } catch (err) {
+            this.restoreFallbackDocument(fallbackState);
+            loadingTask.destroy();
+            console.warn('ocr_pdf failed to load, keeping the fallback representation', err); // eslint-disable-line no-console
+            return;
+        }
+
+        this.doc = doc;
+
+        if (fallbackState.pdfLoadingTask) {
+            try {
+                fallbackState.pdfLoadingTask.destroy();
+            } catch (e) {
+                // Ignore these errors
+            }
+        }
+    }
+
+    isAnnotationPopupOpen() {
+        if (this.isAnnotationDraftOpen) {
+            return true;
+        }
+
+        return !!this.activeAnnotationId && !!this.annotator?.isFeatureEnabled?.('isThreadedAnnotation');
+    }
+
+    setAnnotationDraftOpen(isOpen) {
+        this.isAnnotationDraftOpen = isOpen;
+        this.attachPendingOcrSwap();
     }
 
     /**
@@ -2659,7 +2700,18 @@ class DocBaseViewer extends BaseViewer {
             this.annotator.addListener('annotations_create', this.handleAnnotationCreateEvent);
             this.annotator.addListener('creator_staged_change', this.handleAnnotationCreatorChangeEvent);
             this.annotator.addListener('creator_status_change', this.handleAnnotationCreatorChangeEvent);
+            this.annotator.addListener('annotations_active_change', this.handleAnnotationActiveChangeEvent);
+            this.annotator.addListener('annotations_mode_change', this.handleAnnotationModeChangeEvent);
         }
+    }
+
+    handleAnnotationActiveChangeEvent({ annotationId = null } = {}) {
+        this.activeAnnotationId = annotationId;
+        this.attachPendingOcrSwap();
+    }
+
+    handleAnnotationModeChangeEvent() {
+        this.setAnnotationDraftOpen(false);
     }
 
     handleAnnotationColorChange(color) {
@@ -2698,11 +2750,18 @@ class DocBaseViewer extends BaseViewer {
             this.annotator.emit('annotations_active_set', id);
 
             this.processAnnotationModeChange(this.annotationControlsFSM.transition(AnnotationInput.SUCCESS));
+            this.setAnnotationDraftOpen(false);
         }
     }
 
     handleAnnotationCreatorChangeEvent({ status, type }) {
         this.processAnnotationModeChange(this.annotationControlsFSM.transition(status, type));
+
+        if (ANNOTATION_DRAFT_OPEN_STATUSES.includes(status)) {
+            this.setAnnotationDraftOpen(true);
+        } else if (ANNOTATION_DRAFT_CLOSED_STATUSES.includes(status)) {
+            this.setAnnotationDraftOpen(false);
+        }
     }
 
     updateDiscoverabilityResinTag() {
