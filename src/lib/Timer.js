@@ -52,6 +52,7 @@ class Timer {
 
         time.end = global.performance.now();
         time.elapsed = Math.round(time.end - time.start);
+        this.untrackVisibility();
 
         return time;
     }
@@ -95,6 +96,7 @@ class Timer {
             time.elapsed = undefined;
             time.wasHidden = false;
         });
+        this.untrackVisibility();
     }
 
     /**
@@ -140,6 +142,21 @@ class Timer {
         }
         this.isTrackingVisibility = true;
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+
+    /**
+     * Removes the visibilitychange listener once no timer is running, so an idle Timer holds no listener.
+     *
+     * @private
+     * @return {void}
+     */
+    untrackVisibility() {
+        const hasActiveTimer = Object.values(this.times).some(time => time.start !== undefined && time.end === undefined);
+        if (!this.isTrackingVisibility || hasActiveTimer) {
+            return;
+        }
+        this.isTrackingVisibility = false;
+        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     }
 
     /**

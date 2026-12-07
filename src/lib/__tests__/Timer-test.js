@@ -208,5 +208,62 @@ describe('lib/Timer', () => {
             Timer.start(tag);
             expect(Timer.stop(tag).wasHidden).toBe(false);
         });
+
+        describe('listener cleanup', () => {
+            let addSpy;
+            let removeSpy;
+
+            const countCalls = (spy, type) => spy.mock.calls.filter(([name]) => name === type).length;
+
+            beforeEach(() => {
+                Timer.reset();
+                addSpy = jest.spyOn(document, 'addEventListener');
+                removeSpy = jest.spyOn(document, 'removeEventListener');
+            });
+
+            test('should remove the listener only when the last running timer stops', () => {
+                Timer.start('a');
+                Timer.start('b');
+
+                Timer.stop('a');
+                expect(countCalls(removeSpy, 'visibilitychange')).toBe(0);
+
+                Timer.stop('b');
+                expect(countCalls(removeSpy, 'visibilitychange')).toBe(1);
+                expect(removeSpy).toHaveBeenCalledWith('visibilitychange', Timer.handleVisibilityChange);
+            });
+
+            test('should remove the listener only when the last running timer is reset by tag', () => {
+                Timer.start('a');
+                Timer.start('b');
+
+                Timer.reset('a');
+                expect(countCalls(removeSpy, 'visibilitychange')).toBe(0);
+
+                Timer.reset('b');
+                expect(countCalls(removeSpy, 'visibilitychange')).toBe(1);
+            });
+
+            test('should remove the listener once when every timer is reset at once', () => {
+                Timer.start('a');
+                Timer.start('b');
+
+                Timer.reset();
+
+                expect(countCalls(removeSpy, 'visibilitychange')).toBe(1);
+            });
+
+            test('should register the listener again and flag a new timer when the page is hidden after cleanup', () => {
+                Timer.start('a');
+                Timer.stop('a');
+                expect(countCalls(addSpy, 'visibilitychange')).toBe(1);
+
+                Timer.start('b');
+                expect(countCalls(addSpy, 'visibilitychange')).toBe(2);
+
+                setHidden(true);
+                expect(Timer.stop('b').wasHidden).toBe(true);
+            });
+        });
     });
 });
