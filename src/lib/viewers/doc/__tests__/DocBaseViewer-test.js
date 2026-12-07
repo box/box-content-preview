@@ -1994,7 +1994,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 beforeEach(() => {
                     doc = { getPage: jest.fn().mockResolvedValue({}) };
-                    docBase.annotator = { emit: jest.fn(), isFeatureEnabled: jest.fn().mockReturnValue(false) };
+                    docBase.annotator = { emit: jest.fn() };
                     jest.spyOn(docBase, 'processAnnotationModeChange').mockImplementation();
                 });
 
@@ -2071,10 +2071,25 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 });
 
-                test('should hold the swap while a threaded annotation is open and attach once it closes', async () => {
-                    docBase.annotator.isFeatureEnabled.mockImplementation(
-                        feature => feature === 'isThreadedAnnotation',
-                    );
+                test('should keep holding after a post while the new annotation thread is open', async () => {
+                    docBase.annotator.emit.mockImplementation((event, id) => {
+                        if (event === 'annotations_active_set') {
+                            docBase.handleAnnotationActiveChangeEvent({ annotationId: id });
+                        }
+                    });
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    docBase.swapToOcrPdf(ocrPdfRep);
+                    resolveDoc(doc);
+                    await flush();
+
+                    docBase.handleAnnotationCreateEvent({ annotation: { id: '123' }, meta: { status: 'success' } });
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+
+                    docBase.handleAnnotationActiveChangeEvent({ annotationId: null });
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should hold the swap while an annotation thread is open and attach once it closes', async () => {
                     docBase.handleAnnotationActiveChangeEvent({ annotationId: '123' });
 
                     docBase.swapToOcrPdf(ocrPdfRep);
@@ -2084,16 +2099,6 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     expect(docBase.pdfViewer.setDocument).not.toBeCalled();
 
                     docBase.handleAnnotationActiveChangeEvent({ annotationId: null });
-
-                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
-                });
-
-                test('should not hold the swap for an active annotation without threaded annotations', async () => {
-                    docBase.handleAnnotationActiveChangeEvent({ annotationId: '123' });
-
-                    docBase.swapToOcrPdf(ocrPdfRep);
-                    resolveDoc(doc);
-                    await flush();
 
                     expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 });
@@ -5863,6 +5868,25 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     docBase.handleAnnotationModeChangeEvent,
                 );
                 expect(docBase.emit).toBeCalledWith('annotator', docBase.annotator);
+            });
+
+            test('should treat an annotation opened at startup through fileOptions as an open popup', () => {
+                docBase.options.file.id = '1';
+                docBase.options.fileOptions = { 1: { annotations: { activeId: '123' } } };
+
+                docBase.initAnnotations();
+
+                expect(docBase.activeAnnotationId).toBe('123');
+                expect(docBase.isAnnotationPopupOpen()).toBe(true);
+            });
+
+            test('should not treat an annotation as open when fileOptions has none', () => {
+                docBase.options.file.id = '1';
+
+                docBase.initAnnotations();
+
+                expect(docBase.activeAnnotationId).toBeNull();
+                expect(docBase.isAnnotationPopupOpen()).toBe(false);
             });
         });
 

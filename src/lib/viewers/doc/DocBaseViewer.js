@@ -976,11 +976,7 @@ class DocBaseViewer extends BaseViewer {
     }
 
     isAnnotationPopupOpen() {
-        if (this.isAnnotationDraftOpen) {
-            return true;
-        }
-
-        return !!this.activeAnnotationId && !!this.annotator?.isFeatureEnabled?.('isThreadedAnnotation');
+        return !!this.isAnnotationDraftOpen || !!this.activeAnnotationId;
     }
 
     setAnnotationDraftOpen(isOpen) {
@@ -2697,6 +2693,11 @@ class DocBaseViewer extends BaseViewer {
         super.initAnnotations();
 
         if (this.areNewAnnotationsEnabled()) {
+            this.activeAnnotationId = getProp(
+                this.options,
+                `fileOptions.${this.options.file.id}.annotations.activeId`,
+                null,
+            );
             this.annotator.addListener('annotations_create', this.handleAnnotationCreateEvent);
             this.annotator.addListener('creator_staged_change', this.handleAnnotationCreatorChangeEvent);
             this.annotator.addListener('creator_status_change', this.handleAnnotationCreatorChangeEvent);
