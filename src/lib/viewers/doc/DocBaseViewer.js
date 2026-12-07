@@ -192,7 +192,10 @@ class DocBaseViewer extends BaseViewer {
         this.handleAnnotationActiveChangeEvent = this.handleAnnotationActiveChangeEvent.bind(this);
         this.handleAnnotationCreateEvent = this.handleAnnotationCreateEvent.bind(this);
         this.handleAnnotationCreatorChangeEvent = this.handleAnnotationCreatorChangeEvent.bind(this);
+        this.handleAnnotationDeleteEvent = this.handleAnnotationDeleteEvent.bind(this);
         this.handleAnnotationModeChangeEvent = this.handleAnnotationModeChangeEvent.bind(this);
+        this.handleAnnotationRemoveEvent = this.handleAnnotationRemoveEvent.bind(this);
+        this.handleAnnotationsInitializedEvent = this.handleAnnotationsInitializedEvent.bind(this);
         this.handleDocElKeydown = this.handleDocElKeydown.bind(this);
         this.handleGalleryZoomGesture = this.handleGalleryZoomGesture.bind(this);
         this.handlePageSubmit = this.handlePageSubmit.bind(this);
@@ -2690,25 +2693,46 @@ class DocBaseViewer extends BaseViewer {
     }
 
     initAnnotations() {
-        super.initAnnotations();
-
         if (this.areNewAnnotationsEnabled()) {
             this.activeAnnotationId = getProp(
                 this.options,
                 `fileOptions.${this.options.file.id}.annotations.activeId`,
                 null,
             );
+            this.annotator.addListener('annotations_initialized', this.handleAnnotationsInitializedEvent);
             this.annotator.addListener('annotations_create', this.handleAnnotationCreateEvent);
+            this.annotator.addListener('annotations_delete', this.handleAnnotationDeleteEvent);
+            this.annotator.addListener('annotations_remove', this.handleAnnotationRemoveEvent);
             this.annotator.addListener('creator_staged_change', this.handleAnnotationCreatorChangeEvent);
             this.annotator.addListener('creator_status_change', this.handleAnnotationCreatorChangeEvent);
             this.annotator.addListener('annotations_active_change', this.handleAnnotationActiveChangeEvent);
             this.annotator.addListener('annotations_mode_change', this.handleAnnotationModeChangeEvent);
         }
+
+        super.initAnnotations();
     }
 
     handleAnnotationActiveChangeEvent({ annotationId = null } = {}) {
         this.activeAnnotationId = annotationId;
         this.attachPendingOcrSwap();
+    }
+
+    handleAnnotationsInitializedEvent({ annotations = [] } = {}) {
+        if (this.activeAnnotationId && !annotations.some(({ id }) => id === this.activeAnnotationId)) {
+            this.handleAnnotationActiveChangeEvent({ annotationId: null });
+        }
+    }
+
+    handleAnnotationDeleteEvent({ annotation: { id } = {}, meta: { status } = {} } = {}) {
+        if (status === 'success') {
+            this.handleAnnotationRemoveEvent(id);
+        }
+    }
+
+    handleAnnotationRemoveEvent(annotationId) {
+        if (annotationId && annotationId === this.activeAnnotationId) {
+            this.handleAnnotationActiveChangeEvent({ annotationId: null });
+        }
     }
 
     handleAnnotationModeChangeEvent() {
