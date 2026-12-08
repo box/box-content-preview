@@ -464,6 +464,16 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 expect(docBase.ocrSwapLoadingTask).toBeNull();
             });
 
+            test('should unsubscribe from the annotator store', () => {
+                const unsubscribe = jest.fn();
+                docBase.unsubscribeAnnotatorStore = unsubscribe;
+
+                docBase.destroy();
+
+                expect(unsubscribe).toBeCalled();
+                expect(docBase.unsubscribeAnnotatorStore).toBeNull();
+            });
+
             test('should discard an ocr_pdf held for an open annotation popup', () => {
                 const loadingTask = { destroy: jest.fn() };
                 docBase.pendingOcrSwap = { doc: {}, loadingTask, pdfUrl: 'ocr-url', representation: {} };
@@ -1990,11 +2000,32 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
             });
 
             describe('with an open annotation popup', () => {
+                let annotatorStore;
                 let doc;
+
+                const createAnnotatorStore = () => {
+                    let state = { annotations: { activeId: null, byId: {} } };
+                    const listeners = new Set();
+                    return {
+                        getState: () => state,
+                        setAnnotations: annotations => {
+                            state = { annotations: { ...state.annotations, ...annotations } };
+                            listeners.forEach(listener => listener());
+                        },
+                        subscribe: listener => {
+                            listeners.add(listener);
+                            return () => listeners.delete(listener);
+                        },
+                    };
+                };
+
+                const openThread = id => annotatorStore.setAnnotations({ activeId: id, byId: { [id]: { id } } });
 
                 beforeEach(() => {
                     doc = { getPage: jest.fn().mockResolvedValue({}) };
-                    docBase.annotator = { emit: jest.fn() };
+                    annotatorStore = createAnnotatorStore();
+                    annotatorStore.subscribe(docBase.attachPendingOcrSwap);
+                    docBase.annotator = { emit: jest.fn(), store: annotatorStore };
                     jest.spyOn(docBase, 'processAnnotationModeChange').mockImplementation();
                 });
 
@@ -2074,7 +2105,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 test('should keep holding after a post while the new annotation thread is open', async () => {
                     docBase.annotator.emit.mockImplementation((event, id) => {
                         if (event === 'annotations_active_set') {
-                            docBase.handleAnnotationActiveChangeEvent({ annotationId: id });
+                            openThread(id);
                         }
                     });
                     docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
@@ -2085,12 +2116,12 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     docBase.handleAnnotationCreateEvent({ annotation: { id: '123' }, meta: { status: 'success' } });
                     expect(docBase.pdfViewer.setDocument).not.toBeCalled();
 
-                    docBase.handleAnnotationActiveChangeEvent({ annotationId: null });
+                    annotatorStore.setAnnotations({ activeId: null });
                     expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 });
 
                 test('should hold the swap while an annotation thread is open and attach once it closes', async () => {
-                    docBase.handleAnnotationActiveChangeEvent({ annotationId: '123' });
+                    openThread('123');
 
                     docBase.swapToOcrPdf(ocrPdfRep);
                     resolveDoc(doc);
@@ -2098,48 +2129,53 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                     expect(docBase.pdfViewer.setDocument).not.toBeCalled();
 
-                    docBase.handleAnnotationActiveChangeEvent({ annotationId: null });
+                    annotatorStore.setAnnotations({ activeId: null });
 
                     expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 });
 
-                test('should attach the held ocr_pdf once the open thread is deleted from its popup', async () => {
-                    docBase.handleAnnotationActiveChangeEvent({ annotationId: '123' });
+                test('should attach the held ocr_pdf once the open annotation is deleted', async () => {
+                    openThread('123');
                     docBase.swapToOcrPdf(ocrPdfRep);
                     resolveDoc(doc);
                     await flush();
 
-                    docBase.handleAnnotationDeleteEvent({ annotation: { id: '123' }, meta: { status: 'pending' } });
-                    docBase.handleAnnotationDeleteEvent({ annotation: { id: '456' }, meta: { status: 'success' } });
-                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+                    annotatorStore.setAnnotations({ byId: {} });
 
-                    docBase.handleAnnotationDeleteEvent({ annotation: { id: '123' }, meta: { status: 'success' } });
                     expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 });
 
-                test('should attach the held ocr_pdf once the host removes the open thread', async () => {
-                    docBase.handleAnnotationActiveChangeEvent({ annotationId: '123' });
+                test('should not hold the swap for a selected annotation that is not loaded', async () => {
+                    annotatorStore.setAnnotations({ activeId: '123', byId: { 456: { id: '456' } } });
+
                     docBase.swapToOcrPdf(ocrPdfRep);
                     resolveDoc(doc);
                     await flush();
 
-                    docBase.handleAnnotationRemoveEvent('456');
-                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
-
-                    docBase.handleAnnotationRemoveEvent('123');
                     expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 });
 
-                test('should attach the held ocr_pdf when a startup annotation is not among the loaded annotations', async () => {
-                    docBase.activeAnnotationId = '123';
+                test('should hold the swap once a selected annotation loads after initialization', async () => {
+                    annotatorStore.setAnnotations({ activeId: '123', byId: {} });
+                    docBase.swapToOcrPdf(ocrPdfRep);
+
+                    annotatorStore.setAnnotations({ byId: { 123: { id: '123' } } });
+                    resolveDoc(doc);
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+
+                    annotatorStore.setAnnotations({ activeId: null });
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should not hold the swap for an annotation thread when the annotator has no store', async () => {
+                    docBase.annotator = { emit: jest.fn() };
+
                     docBase.swapToOcrPdf(ocrPdfRep);
                     resolveDoc(doc);
                     await flush();
 
-                    docBase.handleAnnotationsInitializedEvent({ annotations: [{ id: '123' }] });
-                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
-
-                    docBase.handleAnnotationsInitializedEvent({ annotations: [] });
                     expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 });
 
@@ -5900,73 +5936,26 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     docBase.handleAnnotationCreatorChangeEvent,
                 );
                 expect(docBase.annotator.addListener).toBeCalledWith(
-                    'annotations_active_change',
-                    docBase.handleAnnotationActiveChangeEvent,
-                );
-                expect(docBase.annotator.addListener).toBeCalledWith(
                     'annotations_mode_change',
                     docBase.handleAnnotationModeChangeEvent,
-                );
-                expect(docBase.annotator.addListener).toBeCalledWith(
-                    'annotations_initialized',
-                    docBase.handleAnnotationsInitializedEvent,
-                );
-                expect(docBase.annotator.addListener).toBeCalledWith(
-                    'annotations_delete',
-                    docBase.handleAnnotationDeleteEvent,
-                );
-                expect(docBase.annotator.addListener).toBeCalledWith(
-                    'annotations_remove',
-                    docBase.handleAnnotationRemoveEvent,
                 );
                 expect(docBase.emit).toBeCalledWith('annotator', docBase.annotator);
             });
 
-            describe('with an annotation opened at startup through fileOptions', () => {
-                let loadedAnnotations;
-
-                beforeEach(() => {
-                    const listeners = {};
-                    loadedAnnotations = [];
-                    docBase.options.file.id = '1';
-                    docBase.options.fileOptions = { 1: { annotations: { activeId: '123' } } };
-                    docBase.annotator.addListener = jest.fn((event, listener) => {
-                        listeners[event] = [...(listeners[event] || []), listener];
-                    });
-                    docBase.annotator.init = jest.fn(() => {
-                        (listeners.annotations_initialized || []).forEach(listener =>
-                            listener({ annotations: loadedAnnotations }),
-                        );
-                    });
-                    docBase.annotator.scrollToAnnotation = jest.fn();
-                });
-
-                test('should treat the annotation as an open popup when it is loaded', () => {
-                    loadedAnnotations = [{ id: '123' }];
-
-                    docBase.initAnnotations();
-
-                    expect(docBase.activeAnnotationId).toBe('123');
-                    expect(docBase.isAnnotationPopupOpen()).toBe(true);
-                });
-
-                test('should not treat the annotation as open when it is not among the loaded annotations', () => {
-                    loadedAnnotations = [{ id: '456' }];
-
-                    docBase.initAnnotations();
-
-                    expect(docBase.activeAnnotationId).toBeNull();
-                    expect(docBase.isAnnotationPopupOpen()).toBe(false);
-                });
-            });
-
-            test('should not treat an annotation as open when fileOptions has none', () => {
-                docBase.options.file.id = '1';
+            test('should re-check a held ocr_pdf whenever the annotator store changes', () => {
+                const unsubscribe = jest.fn();
+                docBase.annotator.store = { subscribe: jest.fn().mockReturnValue(unsubscribe) };
 
                 docBase.initAnnotations();
 
-                expect(docBase.activeAnnotationId).toBeNull();
-                expect(docBase.isAnnotationPopupOpen()).toBe(false);
+                expect(docBase.annotator.store.subscribe).toBeCalledWith(docBase.attachPendingOcrSwap);
+                expect(docBase.unsubscribeAnnotatorStore).toBe(unsubscribe);
+            });
+
+            test('should not subscribe when the annotator has no store', () => {
+                docBase.initAnnotations();
+
+                expect(docBase.unsubscribeAnnotatorStore).toBeUndefined();
             });
         });
 
