@@ -1,3 +1,7 @@
+## 3.158.0 (2026-12-08)
+
+* fix(metrics): flag hidden and slept load times (#2002) ([02ff111](https://github.com/box/box-content-preview/commit/02ff111)), closes [#2002](https://github.com/box/box-content-preview/issues/2002)
+
 ## 3.157.0 (2026-12-08)
 
 * feat(lib): specialised error message when preview blocked by watermark (#1986) ([6366112](https://github.com/box/box-content-preview/commit/6366112)), closes [#1986](https://github.com/box/box-content-preview/issues/1986)
