@@ -32,6 +32,8 @@ const PLACEHOLDER_BYTES_PER_PIXEL = 0.5;
 const CONVERTING_STATES = [STATUS_NONE, STATUS_PENDING];
 const REP_PATH_PATTERN = /representations\/[^/]+/;
 const NO_PLACEHOLDER_EXTENSIONS = ['svg', 'gif', 'tif', 'tiff'];
+// File option a host sets once it has preloaded the current version's image rep.
+const FILE_OPTION_IMAGE_REP_PRELOADED = 'isImageRepPreloaded';
 
 class ImageViewer extends ImageBaseViewer {
     /** @inheritdoc */
@@ -148,7 +150,10 @@ class ImageViewer extends ImageBaseViewer {
             (this.featureEnabled('imageProgressiveLoad.enabled') && state !== STATUS_ERROR && !isSvg) ||
             (this.featureEnabled('imageConversionPlaceholder.enabled') && CONVERTING_STATES.includes(state))
         ) {
-            return this.loadWithPlaceholder(contentUrl);
+            // A preloaded rep comes from the browser cache, so the 320 is not needed.
+            return this.isImageRepPreloaded() && !CONVERTING_STATES.includes(state)
+                ? this.loadPreloadedImageRep(contentUrl).catch(this.handleAssetError)
+                : this.loadWithPlaceholder(contentUrl);
         }
 
         return this.getRepStatus()
@@ -176,9 +181,76 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     /**
+     * Whether the host marked this file's image rep as preloaded. The host preloads the current
+     * version only, so the flag is ignored when fileVersionId requests another version.
+     *
+     * @return {boolean}
+     */
+    isImageRepPreloaded() {
+        const fileOptions = getProp(this.options, ['fileOptions', getProp(this.options, 'file.id')]);
+        return fileOptions?.[FILE_OPTION_IMAGE_REP_PRELOADED] === true && !fileOptions.fileVersionId;
+    }
+
+    /**
+     * Shows a preloaded image rep directly, without the 320. It is sized as the 320 flow would show
+     * it: its own size, capped at PLACEHOLDER_DISPLAY_SIZE. Falls back to the 320 flow if the image
+     * rep fails to load.
+     *
+     * @param {string} contentUrl - Content URL of the image rep
+     * @return {Promise}
+     */
+    loadPreloadedImageRep(contentUrl) {
+        this.startLoadTimer();
+        return this.fetchDecodedImage(contentUrl).then(
+            fullImage => {
+                this.showImageRep(fullImage);
+                return undefined;
+            },
+            // Only a failed fetch falls back; errors while rendering go to the caller's handleAssetError.
+            () => (this.isDestroyed() ? undefined : this.loadWithPlaceholder(contentUrl)),
+        );
+    }
+
+    /**
+     * Shows the decoded image rep without a placeholder, at its own size capped at
+     * PLACEHOLDER_DISPLAY_SIZE. Revokes it instead when the viewer was destroyed. Callers start the
+     * load timer.
+     *
+     * @param {Object} fullImage - blobUrl, width and height of the decoded image rep
+     * @return {void}
+     */
+    showImageRep({ blobUrl, height, width }) {
+        if (this.isDestroyed()) {
+            URL.revokeObjectURL(blobUrl);
+            return;
+        }
+        this.displaySizeCap = Math.min(PLACEHOLDER_DISPLAY_SIZE, Math.max(width, height));
+        this.imageEl.src = blobUrl;
+        super.handleAssetAndRepLoad();
+    }
+
+    /**
+     * Whether to request the image rep together with the 320 rather than after it. Only with
+     * progressive load on, when the rep has a 320, the image rep is ready, and the 320 comes from
+     * the network because the host passed no placeholder for this file.
+     *
+     * @param {string|null} placeholderUrl - Content URL of the 320, or null when the rep has none
+     * @return {boolean}
+     */
+    shouldFetchImageRepWithPlaceholder(placeholderUrl) {
+        return (
+            !!placeholderUrl &&
+            this.featureEnabled('imageProgressiveLoad.enabled') &&
+            this.isRepresentationReady(this.options.representation) &&
+            !this.isHostPlaceholderForFile(this.getViewerOption('placeholder'))
+        );
+    }
+
+    /**
      * Shows the 320 thumbnail, zoomed to at most PLACEHOLDER_DISPLAY_SIZE, then swaps in the image rep
-     * once it is ready. Falls back to waiting for the image rep, with the host's loading
-     * indicator, when the 320 is not available either.
+     * once it is ready. Requests both together when shouldFetchImageRepWithPlaceholder allows it.
+     * Otherwise the image rep is requested after the 320, and when the 320 is not available the
+     * viewer waits for the image rep with the host's loading indicator.
      *
      * @param {string} contentUrl - Content URL of the image rep
      * @return {Promise}
@@ -190,6 +262,10 @@ class ImageViewer extends ImageBaseViewer {
         const placeholderUrl = REP_PATH_PATTERN.test(repTemplate)
             ? this.createContentUrlV2(repTemplate.replace(REP_PATH_PATTERN, `representations/${PLACEHOLDER_REP}`))
             : null;
+
+        if (this.shouldFetchImageRepWithPlaceholder(placeholderUrl)) {
+            return this.loadWithPlaceholderInParallel(contentUrl, placeholderUrl);
+        }
 
         // Passing the representation keeps conversionpending from reaching the host, which would
         // show its loading indicator over the placeholder.
@@ -209,28 +285,8 @@ class ImageViewer extends ImageBaseViewer {
                         URL.revokeObjectURL(placeholder.blobUrl);
                         return;
                     }
-                    this.displaySizeCap = this.featureEnabled('imageProgressiveLoad.enabled')
-                        ? this.estimatePlaceholderDisplaySize(placeholder)
-                        : PLACEHOLDER_DISPLAY_SIZE;
-                    this.startLoadTimer();
-                    this.imageEl.src = placeholder.blobUrl;
-                    super.handleAssetAndRepLoad();
-
-                    repReady
-                        .then(() => this.fetchDecodedImage(contentUrl))
-                        .then(fullImage => {
-                            if (this.isDestroyed()) {
-                                URL.revokeObjectURL(fullImage.blobUrl);
-                                return undefined;
-                            }
-                            // destroy() removes the load listener, so it revokes this if the wait never ends.
-                            this.pendingFullImageUrl = fullImage.blobUrl;
-                            return this.waitForViewerLoad().then(() => this.swapInFullImage(fullImage));
-                        })
-                        .catch(err => {
-                            // The placeholder stays on screen.
-                            console.warn('Image rep failed to load after the placeholder', err); // eslint-disable-line no-console
-                        });
+                    this.showPlaceholder(placeholder);
+                    this.swapInImageRep(repReady.then(() => this.fetchDecodedImage(contentUrl)));
                 },
                 () => {
                     if (!isRepReady) {
@@ -240,6 +296,99 @@ class ImageViewer extends ImageBaseViewer {
                 },
             )
             .catch(this.handleAssetError);
+    }
+
+    /**
+     * Requests the 320 and the image rep together, and shows whichever arrives first. A 320 that
+     * arrives first is swapped for the image rep as usual; one that arrives after the image rep is
+     * dropped. When the 320 fails, the image rep is shown once it arrives, and the load fails only
+     * if the image rep fails too.
+     *
+     * @param {string} contentUrl - Content URL of the image rep
+     * @param {string} placeholderUrl - Content URL of the 320
+     * @return {Promise} Resolves once the 320 is shown or dropped, or, when it fails, once the image
+     * rep request settles
+     */
+    loadWithPlaceholderInParallel(contentUrl, placeholderUrl) {
+        const imageRepRequest = this.fetchDecodedImage(contentUrl);
+        // The image shown first: 'placeholder' or 'imageRep'. A failed request leaves it unset.
+        let shownImage = null;
+
+        const loading = this.getPlaceholderImage(placeholderUrl)
+            .then(
+                placeholder => {
+                    if (shownImage || this.isDestroyed()) {
+                        URL.revokeObjectURL(placeholder.blobUrl);
+                        return undefined;
+                    }
+                    this.showPlaceholder(placeholder);
+                    shownImage = 'placeholder';
+                    this.swapInImageRep(imageRepRequest);
+                    return undefined;
+                },
+                // The image rep is shown below; the load fails only if its request fails too.
+                () => imageRepRequest.then(() => undefined),
+            )
+            .catch(this.handleAssetError);
+
+        imageRepRequest.then(
+            fullImage => {
+                if (shownImage === 'placeholder') {
+                    return;
+                }
+                shownImage = 'imageRep';
+                if (!this.isDestroyed()) {
+                    this.startLoadTimer();
+                }
+                try {
+                    this.showImageRep(fullImage);
+                } catch (err) {
+                    this.handleAssetError(err);
+                }
+            },
+            () => undefined,
+        );
+
+        return loading;
+    }
+
+    /**
+     * Shows the decoded 320. With progressive load on, it is zoomed to the size the image rep is
+     * expected to have; otherwise to PLACEHOLDER_DISPLAY_SIZE.
+     *
+     * @param {Object} placeholder - blobUrl, width and height of the decoded 320
+     * @return {void}
+     */
+    showPlaceholder(placeholder) {
+        this.displaySizeCap = this.featureEnabled('imageProgressiveLoad.enabled')
+            ? this.estimatePlaceholderDisplaySize(placeholder)
+            : PLACEHOLDER_DISPLAY_SIZE;
+        this.startLoadTimer();
+        this.imageEl.src = placeholder.blobUrl;
+        super.handleAssetAndRepLoad();
+    }
+
+    /**
+     * Swaps the image rep in over the 320 once its request resolves and the viewer has loaded. A
+     * failed request is logged and keeps the 320 on screen.
+     *
+     * @param {Promise<Object>} imageRepRequest - Resolves to the decoded image rep
+     * @return {void}
+     */
+    swapInImageRep(imageRepRequest) {
+        imageRepRequest
+            .then(fullImage => {
+                if (this.isDestroyed()) {
+                    URL.revokeObjectURL(fullImage.blobUrl);
+                    return undefined;
+                }
+                // destroy() removes the load listener, so it revokes this if the wait never ends.
+                this.pendingFullImageUrl = fullImage.blobUrl;
+                return this.waitForViewerLoad().then(() => this.swapInFullImage(fullImage));
+            })
+            .catch(err => {
+                console.warn('Image rep failed to load after the placeholder', err); // eslint-disable-line no-console
+            });
     }
 
     /**
@@ -481,7 +630,7 @@ class ImageViewer extends ImageBaseViewer {
      * Prefetches assets for an image.
      *
      * @param {boolean} [options.content] - Whether or not to prefetch rep content
-     * @return {void}
+     * @return {Promise<boolean|undefined>} Whether the image rep was fetched, or undefined when no fetch was attempted
      */
     prefetch({ content = true, preload = false } = {}) {
         const { file, representation, viewer } = this.options;
@@ -491,9 +640,13 @@ class ImageViewer extends ImageBaseViewer {
             const template = representation.content.url_template;
 
             const contentUrl = this.createContentUrlV2(template, viewer.ASSET);
-            this.api.get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() }).catch(err => {
-                console.warn('Image prefetch failed', err); // eslint-disable-line no-console
-            });
+            const isFetched = this.api
+                .get(contentUrl, { type: 'blob', headers: this.appendAuthHeader() })
+                .then(() => true)
+                .catch(err => {
+                    console.warn('Image prefetch failed', err); // eslint-disable-line no-console
+                    return false;
+                });
 
             // Warm the 320 that loadWithPlaceholder paints first. The ORIGINAL rep (SVG, GIF, TIF)
             // has no 320 to switch to.
@@ -509,7 +662,11 @@ class ImageViewer extends ImageBaseViewer {
                     console.warn('Image placeholder prefetch failed', err); // eslint-disable-line no-console
                 });
             }
+
+            return isFetched;
         }
+
+        return Promise.resolve(undefined);
     }
 
     /**
