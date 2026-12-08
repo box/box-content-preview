@@ -1,3 +1,7 @@
+## 3.157.0 (2026-12-08)
+
+* feat(lib): specialised error message when preview blocked by watermark (#1986) ([6366112](https://github.com/box/box-content-preview/commit/6366112)), closes [#1986](https://github.com/box/box-content-preview/issues/1986)
+
 ## 3.156.0 (2026-12-07)
 
 * feat(image): fetch the image rep in parallel with the 320 (#1999) ([e5547f7](https://github.com/box/box-content-preview/commit/e5547f7)), closes [#1999](https://github.com/box/box-content-preview/issues/1999)
