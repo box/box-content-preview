@@ -1116,6 +1116,113 @@ describe('lib/viewers/media/DashViewer', () => {
         });
     });
 
+    describe('loadFilmStrip() with filmstrip v2', () => {
+        const manifest = {
+            columns: 8,
+            duration: 100,
+            frame_height: 90,
+            frames_per_sheet: 64,
+            interval: 1,
+            rows: 8,
+            sheet_duration: 64,
+            sheets: 2,
+            version: 2,
+        };
+        const filmstripV2 = {
+            representation: 'filmstrip_v2',
+            content: { url_template: 'https://api.box.com/filmstrip_v2/{+asset_path}' },
+            status: { state: 'success' },
+        };
+
+        beforeEach(() => {
+            dash.options.file = {
+                id: 0,
+                representations: { entries: [{ representation: 'dash' }, filmstripV2] },
+            };
+            stubs.status = {
+                destroy: jest.fn(),
+                getPromise: jest.fn(() => Promise.resolve()),
+                removeListener: jest.fn(),
+            };
+            jest.spyOn(dash, 'featureEnabled').mockImplementation(feature => feature === 'useFilmstripV2.enabled');
+            jest.spyOn(dash, 'useReactControls').mockReturnValue(true);
+            jest.spyOn(dash, 'isVideoControlsV2Enabled').mockReturnValue(true);
+            jest.spyOn(dash, 'getRepStatus').mockReturnValue(stubs.status);
+            jest.spyOn(dash, 'createContentUrlV2').mockImplementation((template, asset) => `https://dl/${asset}`);
+            jest.spyOn(dash, 'emitMetric').mockImplementation();
+            stubs.fetchBlobUrl = jest.spyOn(dash, 'fetchContentAsBlobUrl').mockReturnValue(new Promise(() => {}));
+            stubs.apiGet = jest.spyOn(stubs.api, 'get').mockResolvedValue(manifest);
+            stubs.renderUI = jest.spyOn(dash, 'renderUI').mockImplementation();
+        });
+
+        test('should load the manifest and the sheet at the playhead instead of the legacy filmstrip', async () => {
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.getRepStatus).toBeCalledWith(filmstripV2);
+            expect(stubs.status.removeListener).toBeCalledWith('conversionpending', dash.resetLoadTimeout);
+            expect(stubs.apiGet).toBeCalledWith(
+                'https://dl/manifest.json',
+                expect.objectContaining({ signal: expect.any(AbortSignal), type: 'json' }),
+            );
+            expect(stubs.fetchBlobUrl).toBeCalledWith('https://dl/1.webp', { signal: expect.any(AbortSignal) });
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+            expect(dash.filmstripUrl).toBeUndefined();
+            expect(stubs.renderUI).toBeCalled();
+        });
+
+        test('should only start loading once', () => {
+            dash.loadFilmStrip();
+            dash.loadFilmStrip();
+
+            expect(dash.getRepStatus).toBeCalledTimes(1);
+        });
+
+        test('should report a missing rep without falling back to the legacy filmstrip', () => {
+            dash.options.file.representations.entries = [
+                { representation: 'filmstrip', content: { url_template: 'legacy' }, metadata: { interval: 1 } },
+            ];
+
+            dash.loadFilmStrip();
+
+            expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_unavailable', { reason: 'missing' });
+            expect(dash.getRepStatus).not.toBeCalled();
+            expect(dash.filmstripV2Loader).toBeUndefined();
+        });
+
+        test('should report a failed conversion without requesting the manifest', async () => {
+            stubs.status.getPromise.mockReturnValue(Promise.reject(new Error('conversion failed')));
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_unavailable', { reason: 'conversion_error' });
+            expect(stubs.apiGet).not.toBeCalled();
+            expect(stubs.renderUI).not.toBeCalled();
+        });
+
+        test('should use the legacy filmstrip when the V2 controls are off', () => {
+            dash.isVideoControlsV2Enabled.mockReturnValue(false);
+
+            dash.loadFilmStrip();
+
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            expect(dash.getRepStatus).not.toBeCalledWith(filmstripV2);
+        });
+
+        test('should destroy the loader with the viewer', async () => {
+            dash.loadFilmStrip();
+            await flushPromises();
+            const destroy = jest.spyOn(dash.filmstripV2Loader, 'destroy');
+
+            dash.destroy();
+
+            expect(destroy).toBeCalled();
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            dash = null;
+        });
+    });
+
     describe('loadTranscription()', () => {
         beforeEach(() => {
             jest.spyOn(dash, 'featureEnabled').mockImplementation(

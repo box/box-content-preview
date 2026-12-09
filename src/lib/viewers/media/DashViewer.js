@@ -5,6 +5,7 @@ import {
     MEDIA_STATIC_ASSETS_VERSION,
     PRELOAD_REP_NAME,
     SUBTITLES_OFF,
+    USE_FILMSTRIP_V2,
 } from '../../constants';
 import { ERROR_CODE, MEDIA_METRIC, MEDIA_METRIC_EVENTS, VIEWER_EVENT } from '../../events';
 import { getRepresentation } from '../../file';
@@ -22,6 +23,7 @@ import VideoGuidesOverlay from '../controls/media/VideoGuidesOverlay';
 import VideoBaseViewer from './VideoBaseViewer';
 import PrefetchedFrameVideo from './PrefetchedFrameVideo';
 import VideoSeekPreview from './VideoSeekPreview';
+import FilmstripV2Loader, { FILMSTRIP_V2_METRIC, FILMSTRIP_V2_REP } from './FilmstripV2Loader';
 import { isTimeBuffered } from '../controls/media/utils';
 import { clearPrefetchedSegments, prefetchSegmentsAt } from './DashSegmentPrefetcher';
 
@@ -65,6 +67,9 @@ class DashViewer extends VideoBaseViewer {
 
     /** @property {Promise|undefined} - Pending filmstrip load, set once loading starts */
     filmstripPromise;
+
+    /** @property {FilmstripV2Loader|undefined} - Loads filmstrip_v2 sheets, set once loading starts */
+    filmstripV2Loader;
 
     /** @property {VideoSeekPreview|undefined} - Shows the filmstrip frame until the seek target paints */
     seekPreview;
@@ -187,6 +192,11 @@ class DashViewer extends VideoBaseViewer {
         // Release blob: URL allocated for the filmstrip
         if (this.filmstripUrl && this.filmstripUrl.startsWith('blob:')) {
             URL.revokeObjectURL(this.filmstripUrl);
+        }
+
+        if (this.filmstripV2Loader) {
+            this.filmstripV2Loader.destroy();
+            this.filmstripV2Loader = undefined;
         }
 
         if (this.transcriptionStatus) {
@@ -1019,6 +1029,11 @@ class DashViewer extends VideoBaseViewer {
      * @return {void}
      */
     loadFilmStrip() {
+        if (this.isFilmstripV2Enabled()) {
+            this.loadFilmstripV2();
+            return;
+        }
+
         const filmstrip = getRepresentation(this.options.file, 'filmstrip');
         const filmstripInterval = filmstrip && filmstrip.metadata && filmstrip.metadata.interval;
 
@@ -1062,6 +1077,70 @@ class DashViewer extends VideoBaseViewer {
     }
 
     /**
+     * Whether the V2 controls read thumbnails from filmstrip_v2. Preview only requests filmstrip_v2, not the
+     * legacy filmstrip, when this is on, so there is no fallback.
+     */
+    isFilmstripV2Enabled() {
+        return this.featureEnabled(USE_FILMSTRIP_V2) && this.useReactControls() && this.isVideoControlsV2Enabled();
+    }
+
+    /**
+     * Loads the filmstrip_v2 manifest, then the sheet at the playhead. Other sheets load as the scrubber
+     * asks for them. A no-op once started, so a file info refresh that adds the rep can call it again.
+     *
+     * @private
+     * @return {void}
+     */
+    loadFilmstripV2() {
+        if (this.filmstripV2Loader) {
+            return;
+        }
+
+        const filmstrip = getRepresentation(this.options.file, FILMSTRIP_V2_REP);
+        const template = filmstrip?.content?.url_template;
+
+        if (!template) {
+            this.emitMetric(FILMSTRIP_V2_METRIC.unavailable, { reason: 'missing' });
+            return;
+        }
+
+        const loader = new FilmstripV2Loader({
+            createUrl: asset => this.createContentUrlV2(template, asset),
+            fetchBlobUrl: (url, signal) => this.fetchContentAsBlobUrl(url, { signal }),
+            fetchJson: (url, signal) => this.api.get(url, { headers: this.appendAuthHeader(), signal, type: 'json' }),
+            onMetric: (event, data) => this.emitMetric(event, data),
+            onSheetReady: () => {
+                this.seekPreview?.handleSheetReady();
+                this.renderUI();
+            },
+        });
+
+        this.filmstripV2Loader = loader;
+        this.filmstripStatus = this.getRepStatus(filmstrip);
+        // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
+        this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
+
+        this.filmstripPromise = this.filmstripStatus
+            .getPromise()
+            .then(
+                () => loader.load(),
+                () => loader.setUnavailable('conversion_error'),
+            )
+            .then(manifest => {
+                if (!manifest || this.destroyed || this.filmstripV2Loader !== loader) {
+                    return;
+                }
+
+                loader.requestSheetAt(this.mediaEl.currentTime, { immediate: true });
+                this.initSeekPreview();
+                this.renderUI();
+            })
+            .catch(err => {
+                console.warn('FilmstripV2 load failed', err); // eslint-disable-line no-console
+            });
+    }
+
+    /**
      * Whether to enable the V2 player's seek improvements: the filmstrip overlay while a seek target
      * downloads, scrubbing that previews the drag and seeks on release, and the larger seek buffer.
      * Video360Viewer disables it because its video renders onto a sphere.
@@ -1085,7 +1164,12 @@ class DashViewer extends VideoBaseViewer {
             onHide: () => this.handleSeekPreviewHide(),
             onShow: () => this.handleSeekPreviewShow(),
         });
-        this.seekPreview.setFilmstrip(filmstripUrl, filmstripInterval);
+
+        if (this.filmstripV2Loader) {
+            this.seekPreview.setFilmstripSheets(this.filmstripV2Loader);
+        } else {
+            this.seekPreview.setFilmstrip(filmstripUrl, filmstripInterval);
+        }
 
         // The filmstrip can finish loading mid-drag, after handleScrubStart() ran without a preview
         if (this.isScrubbing) {
@@ -1586,6 +1670,7 @@ class DashViewer extends VideoBaseViewer {
             durationTime: this.mediaEl.duration,
             experiences: this.experiences,
             filmstripInterval: this.filmstripInterval,
+            filmstripSheets: this.filmstripV2Loader?.manifest ? this.filmstripV2Loader : undefined,
             filmstripUrl: this.filmstripUrl,
             fps: this.getFps(),
             guide: this.selectedGuide,

@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, act } from '@testing-library/react';
 import FilmstripV2 from '../FilmstripV2';
+import type { FilmstripSheetSource } from '../../../media/FilmstripV2Loader';
 
 describe('FilmstripV2', () => {
     describe('visibility', () => {
@@ -214,6 +215,56 @@ describe('FilmstripV2', () => {
             const frameImage = screen.getByTestId('bp-FilmstripV2-frameImage');
             expect(frameImage.style.backgroundPositionX).toBe('-1280px');
             expect(frameImage.style.backgroundPositionY).toBe('-90px');
+        });
+    });
+
+    describe('sheets', () => {
+        const tile = {
+            height: 90,
+            image: new Image(),
+            url: 'blob:sheet-2',
+            width: 176,
+            x: 352,
+            y: 180,
+        };
+        const getSheets = (sheetTile?: typeof tile): FilmstripSheetSource => ({
+            getTile: jest.fn(() => sheetTile),
+            requestSheetAt: jest.fn(),
+        });
+
+        test('should draw the tile for the time from its sheet', () => {
+            const sheets = getSheets(tile);
+            render(<FilmstripV2 imageUrl="https://example.com/filmstrip.jpg" sheets={sheets} time={83} />);
+
+            const frame = screen.getByTestId('bp-FilmstripV2-frame');
+            const frameImage = screen.getByTestId('bp-FilmstripV2-frameImage');
+            expect(sheets.getTile).toHaveBeenCalledWith(83);
+            expect(frame).toHaveStyle({ width: '264px' });
+            expect(frameImage.style.backgroundImage).toContain('blob:sheet-2');
+            expect(frameImage).toHaveStyle({ height: '90px', transform: 'scale(1.5)', width: '176px' });
+            expect(frameImage.style.backgroundPositionX).toBe('-352px');
+            expect(frameImage.style.backgroundPositionY).toBe('-180px');
+            expect(screen.queryByTestId('bp-FilmstripV2-crawler')).not.toBeInTheDocument();
+        });
+
+        test('should show the crawler at the video aspect ratio while the sheet loads', () => {
+            render(<FilmstripV2 aspectRatio={1} sheets={getSheets()} time={83} />);
+
+            expect(screen.getByTestId('bp-FilmstripV2-frame')).toHaveStyle({ width: '135px' });
+            expect(screen.queryByTestId('bp-FilmstripV2-frameImage')).not.toBeInTheDocument();
+            expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
+        });
+
+        test('should request the sheet for the time only while shown', () => {
+            const sheets = getSheets();
+            const { rerender } = render(<FilmstripV2 isShown={false} sheets={sheets} time={10} />);
+            expect(sheets.requestSheetAt).not.toHaveBeenCalled();
+
+            rerender(<FilmstripV2 isShown sheets={sheets} time={10} />);
+            rerender(<FilmstripV2 isShown sheets={sheets} time={70} />);
+
+            expect(sheets.requestSheetAt).toHaveBeenNthCalledWith(1, 10);
+            expect(sheets.requestSheetAt).toHaveBeenNthCalledWith(2, 70);
         });
     });
 });

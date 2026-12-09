@@ -67,6 +67,7 @@ export default function VideoControlsV2({
     durationTime = 0,
     experiences,
     filmstripInterval,
+    filmstripSheets,
     filmstripUrl,
     fps,
     canChangeTimeFormat,
@@ -192,6 +193,7 @@ export default function VideoControlsV2({
                     currentTime={currentTime}
                     durationTime={durationTime}
                     filmstripInterval={filmstripInterval}
+                    filmstripSheets={filmstripSheets}
                     filmstripUrl={filmstripUrl}
                     fps={fps}
                     isBlueprintEnabled={isBlueprintEnabled}
