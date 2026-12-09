@@ -12,6 +12,7 @@ import Cache from './Cache';
 import { ComparisonBannerRoot } from './ComparisonBanner';
 import PreviewError from './PreviewError';
 import PreviewErrorViewer from './viewers/error/PreviewErrorViewer';
+import { releaseHeldImage } from './viewers/image/imageNavigationTransition';
 import PreviewPerf from './PreviewPerf';
 import PreviewUI from './PreviewUI';
 import getTokens from './tokens';
@@ -301,6 +302,7 @@ class Preview extends EventEmitter {
 
         // Destroy the viewer and cleanup preview
         this.destroy();
+        releaseHeldImage();
 
         // Destroy pefromance observers
         if (this.perf) {
@@ -1622,10 +1624,16 @@ class Preview extends EventEmitter {
         // Determine the representation to use
         const representation = loader.determineRepresentation(this.file, viewer);
 
+        // An image held from the previous file only hands off to the image viewer.
+        if (viewer.NAME !== 'Image') {
+            releaseHeldImage();
+        }
+
         // Instantiate the viewer
         const viewerOptions = this.createViewerOptions({
             viewer,
             representation,
+            collection: this.collection,
             container: this.container,
             file: this.file,
         });

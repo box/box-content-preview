@@ -30,6 +30,7 @@ import {
 } from '../events';
 import PageTracker from '../PageTracker';
 import { isFeatureEnabled } from '../featureChecking';
+import { releaseHeldImage } from '../viewers/image/imageNavigationTransition';
 
 function flushPromises() {
     return new Promise(resolve => {
@@ -38,6 +39,7 @@ function flushPromises() {
 }
 
 jest.mock('../Logger');
+jest.mock('../viewers/image/imageNavigationTransition');
 jest.mock('../util', () => ({
     ...jest.requireActual('../util'),
     appendQueryParams: jest.fn(),
@@ -401,6 +403,11 @@ describe('lib/Preview', () => {
         test('should destroy the viewer', () => {
             preview.hide();
             expect(stubs.destroy).toHaveBeenCalled();
+        });
+
+        test('should fade out an image held for the next file', () => {
+            preview.hide();
+            expect(releaseHeldImage).toHaveBeenCalled();
         });
 
         test('should cleanup the ui', () => {
@@ -2917,6 +2924,31 @@ describe('lib/Preview', () => {
 
             expect(existingViewer.destroy).toHaveBeenCalled();
             expect(preview.viewer).toBe(stubs.viewer);
+        });
+
+        test.each`
+            name          | expectedCalls
+            ${'Image'}    | ${0}
+            ${'Document'} | ${1}
+        `(
+            'should release an image held from the previous file $expectedCalls times for $name',
+            ({ name, expectedCalls }) => {
+                const { CONSTRUCTOR } = stubs.loader.determineViewer();
+                stubs.loader.determineViewer.mockReturnValue({ CONSTRUCTOR, NAME: name });
+
+                preview.loadViewer();
+
+                expect(releaseHeldImage).toHaveBeenCalledTimes(expectedCalls);
+            },
+        );
+
+        test('should give the viewer the collection', () => {
+            const createViewerOptions = jest.spyOn(preview, 'createViewerOptions');
+            preview.collection = ['1', '2'];
+
+            preview.loadViewer();
+
+            expect(createViewerOptions).toHaveBeenCalledWith(expect.objectContaining({ collection: ['1', '2'] }));
         });
 
         test('should refresh the comparison banner after the viewer is set up', () => {
