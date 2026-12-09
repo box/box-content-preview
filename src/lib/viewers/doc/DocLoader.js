@@ -28,7 +28,7 @@ const VIEWERS = [
         NAME: 'AutoCAD',
         CONSTRUCTOR: AutoCADViewer,
         REP: 'pdf',
-        EXT: ['dwg'],
+        EXT: ['dwg', 'dxf'],
     },
     // Prefer the searchable 'ocr_pdf' rep over 'pdf'
     {
