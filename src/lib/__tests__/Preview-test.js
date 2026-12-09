@@ -2980,6 +2980,14 @@ describe('lib/Preview', () => {
             }
         });
 
+        test('should throw an unsupported error for dxf files when the dxfPreview feature is off', () => {
+            preview.file.extension = 'dxf';
+            isFeatureEnabled.mockReturnValue(false);
+            stubs.getLoader.mockReturnValue(undefined);
+
+            expect(() => preview.loadViewer()).toThrow(__('error_unsupported'));
+        });
+
         test('should get the loader, viewer, and log the type of file', () => {
             preview.loadViewer();
             expect(stubs.getLoader).toHaveBeenCalledWith(expect.any(Object));
@@ -4558,6 +4566,22 @@ describe('lib/Preview', () => {
             preview.loaders.forEach(loaderMock => {
                 expect(loaderMock.canLoad).toHaveBeenCalledWith('file', ['Office'], { viewer: {} });
             });
+        });
+
+        test('should not return a loader for dxf files when the dxfPreview feature is off', () => {
+            preview.loaders = [{ canLoad: jest.fn(() => true) }];
+            isFeatureEnabled.mockReturnValue(false);
+
+            expect(preview.getLoader({ extension: 'dxf' })).toBeUndefined();
+            expect(preview.loaders[0].canLoad).not.toHaveBeenCalled();
+        });
+
+        test('should return a loader for dxf files when the dxfPreview feature is on', () => {
+            const loader = { canLoad: jest.fn(() => true) };
+            preview.loaders = [loader];
+            isFeatureEnabled.mockImplementation((_, name) => name === 'dxfPreview.enabled');
+
+            expect(preview.getLoader({ extension: 'dxf' })).toBe(loader);
         });
     });
 

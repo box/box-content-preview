@@ -1,3 +1,7 @@
+## 3.159.0 (2026-12-09)
+
+* feat(autocad): add dxf preview behind dxfPreview feature (#2006) ([a065603](https://github.com/box/box-content-preview/commit/a065603)), closes [#2006](https://github.com/box/box-content-preview/issues/2006)
+
 ## 3.158.0 (2026-12-08)
 
 * fix(metrics): flag hidden and slept load times (#2002) ([02ff111](https://github.com/box/box-content-preview/commit/02ff111)), closes [#2002](https://github.com/box/box-content-preview/issues/2002)

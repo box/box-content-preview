@@ -65,6 +65,7 @@ import {
     BLUEPRINT_MIGRATION_CONTROLS_BAR,
     BLUEPRINT_MIGRATION_MEDIA_CONTROLS,
     BLUEPRINT_MIGRATION_SUPPORTING_UI,
+    DXF_PREVIEW,
     FILE_OPTION_FILE_VERSION_ID,
     VIDEO_VIEWER_NAMES,
 } from './constants';
@@ -1592,9 +1593,11 @@ class Preview extends EventEmitter {
         // If no loader, then check to see if any of our viewers support this file type.
         // If they do, we know the account can't preview this file type. If they can't we know this file type is unsupported.
         if (!loader) {
-            const isFileTypeSupported = this.getViewers().find(viewer => {
-                return viewer.EXT.indexOf(this.file.extension) > -1;
-            });
+            const isFileTypeSupported =
+                !this.isExtensionGated(this.file.extension) &&
+                this.getViewers().find(viewer => {
+                    return viewer.EXT.indexOf(this.file.extension) > -1;
+                });
 
             let code;
             let message;
@@ -2480,9 +2483,24 @@ class Preview extends EventEmitter {
      * @return {Object|null} Matching loader
      */
     getLoader(file) {
+        if (this.isExtensionGated(file?.extension)) {
+            return undefined;
+        }
+
         return this.loaders.find(loader =>
             loader.canLoad(file, Object.keys(this.disabledViewers), this.options.viewers),
         );
+    }
+
+    /**
+     * Whether previewing this extension is still behind a feature flag that is off.
+     *
+     * @private
+     * @param {string} [extension] - File extension
+     * @return {boolean} True if the extension must not be previewed
+     */
+    isExtensionGated(extension) {
+        return extension === 'dxf' && !isFeatureEnabled(this.options.features, DXF_PREVIEW);
     }
 
     /**
