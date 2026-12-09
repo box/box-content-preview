@@ -131,21 +131,11 @@ describe('lib/viewers/image/ImageViewer', () => {
     });
 
     describe('isNavigationTransitionEnabled()', () => {
-        test.each`
-            enabled  | isComparing  | expected
-            ${true}  | ${undefined} | ${true}
-            ${true}  | ${false}     | ${true}
-            ${true}  | ${true}      | ${false}
-            ${false} | ${false}     | ${false}
-        `(
-            'should return $expected when the feature is $enabled and isComparing is $isComparing',
-            ({ enabled, expected, isComparing }) => {
-                image.options.features = { imageNavigationTransition: { enabled } };
-                image.options.isComparing = isComparing;
+        test.each([true, false])('should return the feature state (%s)', enabled => {
+            image.options.features = { imageNavigationTransition: { enabled } };
 
-                expect(image.isNavigationTransitionEnabled()).toBe(expected);
-            },
-        );
+            expect(image.isNavigationTransitionEnabled()).toBe(enabled);
+        });
 
         test('should return false without the feature', () => {
             image.options.features = {};

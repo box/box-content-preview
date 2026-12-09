@@ -182,13 +182,12 @@ class ImageViewer extends ImageBaseViewer {
     }
 
     /**
-     * Whether to slide between images on collection navigation. Off during version comparison,
-     * which shows two previews side by side.
+     * Whether to slide between images on collection navigation.
      *
      * @return {boolean}
      */
     isNavigationTransitionEnabled() {
-        return this.featureEnabled(IMAGE_NAVIGATION_TRANSITION) && !this.options.isComparing;
+        return this.featureEnabled(IMAGE_NAVIGATION_TRANSITION);
     }
 
     /**
