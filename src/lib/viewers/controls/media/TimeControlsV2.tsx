@@ -3,6 +3,7 @@ import isFinite from 'lodash/isFinite';
 import noop from 'lodash/noop';
 import { Gray65, Gray80, GrayWhite } from '@box/blueprint-web-assets/tokens/tokens';
 import FilmstripV2 from './FilmstripV2';
+import type { FilmstripSheetSource } from '../../media/FilmstripV2Loader';
 import { buildClusters, CommentMarker, MarkerCluster, MarkerTick, useDismissableMarkerSelection } from './markers';
 import SliderControl from '../slider';
 import useScrubPreview, { ScrubPreviewProps } from './useScrubPreview';
@@ -21,6 +22,8 @@ export type Props = ScrubPreviewProps & {
     currentTime?: number;
     durationTime?: number;
     filmstripInterval?: number;
+    /** filmstrip_v2 sheets; replaces filmstripUrl and filmstripInterval when set */
+    filmstripSheets?: FilmstripSheetSource;
     filmstripUrl?: string;
     fps?: number;
     isBlueprintEnabled?: boolean;
@@ -36,6 +39,7 @@ export default function TimeControlsV2({
     currentTime = 0,
     durationTime = 0,
     filmstripInterval,
+    filmstripSheets,
     filmstripUrl,
     fps,
     isBlueprintEnabled = false,
@@ -155,7 +159,7 @@ export default function TimeControlsV2({
             className={`bp-TimeControlsV2${isBlueprintEnabled ? ' bp-TimeControlsV2--blueprint' : ''}`}
             data-testid="bp-time-controls-v2"
         >
-            {!!filmstripInterval && (
+            {(!!filmstripInterval || !!filmstripSheets) && (
                 <FilmstripV2
                     aspectRatio={aspectRatio}
                     fps={fps}
@@ -166,6 +170,7 @@ export default function TimeControlsV2({
                     isShown={isSliderHovered && !isScrubbing}
                     position={hoverPosition}
                     positionMax={hoverPositionMax}
+                    sheets={filmstripSheets}
                     time={hoverTime}
                 />
             )}

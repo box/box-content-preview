@@ -529,11 +529,13 @@ class BaseViewer extends EventEmitter {
      *
      * @protected
      * @param {string} url - Content URL (without access_token in query params)
+     * @param {Object} [options]
+     * @param {AbortSignal} [options.signal] - Cancels the request
      * @return {Promise<string>} Promise resolving to a blob URL
      */
-    fetchContentAsBlobUrl(url) {
+    fetchContentAsBlobUrl(url, { signal } = {}) {
         const headers = this.appendAuthHeader();
-        return this.api.get(url, { type: 'blob', headers }).then(data => {
+        return this.api.get(url, { type: 'blob', headers, signal }).then(data => {
             const blob = data instanceof Blob ? data : new Blob([data]);
             return URL.createObjectURL(blob);
         });
