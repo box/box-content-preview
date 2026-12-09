@@ -2,6 +2,7 @@ export const FILMSTRIP_V2_REP = 'filmstrip_v2';
 
 export const FILMSTRIP_V2_METRIC = {
     manifestLoaded: 'filmstrip_v2_manifest_loaded',
+    preloadDone: 'filmstrip_v2_preload_done',
     sheetFailed: 'filmstrip_v2_sheet_failed',
     sheetLoaded: 'filmstrip_v2_sheet_loaded',
     unavailable: 'filmstrip_v2_unavailable',
@@ -9,9 +10,13 @@ export const FILMSTRIP_V2_METRIC = {
 
 export type FilmstripV2UnavailableReason = 'conversion_error' | 'invalid_manifest' | 'load_failed' | 'missing';
 
+const BYTES_PER_PIXEL = 4;
 const DEFAULT_DEBOUNCE_MS = 100;
-// A decoded 1280x720 sheet takes about 3.5 MB of memory
-const DEFAULT_MAX_SHEETS = 6;
+// About six decoded 1280x720 sheets, at about 3.5 MB each
+const DEFAULT_MAX_DECODED_BYTES = 24 * 1024 * 1024;
+const DEFAULT_PRELOAD_CONCURRENCY = 1;
+// 6.4 minutes of video at 64 s per sheet
+const DEFAULT_PRELOAD_MAX_SHEETS = 6;
 // Absorbs float error so e.g. 0.3 / 0.1 lands on frame 3, not 2
 const EPSILON = 1e-6;
 const MANIFEST_ASSET = 'manifest.json';
@@ -53,13 +58,30 @@ export type Options = {
     fetchBlobUrl: (url: string, signal: AbortSignal) => Promise<string>;
     fetchJson: (url: string, signal: AbortSignal) => Promise<unknown>;
     loadImage?: (url: string) => Promise<HTMLImageElement>;
-    maxSheets?: number;
+    /** Memory budget for decoded sheets. Downloaded sheets stay compressed outside it. */
+    maxDecodedBytes?: number;
     onMetric?: (event: string, data: Record<string, unknown>) => void;
     /** Called once a sheet can be drawn */
     onSheetReady?: (sheet: number) => void;
+    /** Sheets downloaded at once while preloading */
+    preloadConcurrency?: number;
+    /** Filmstrips of up to this many sheets download every sheet; 0 turns preloading off */
+    preloadMaxSheets?: number;
 };
 
-type Sheet = { image: HTMLImageElement; url: string };
+type Sheet = { bytes: number; image: HTMLImageElement; url: string };
+
+type NetworkInformation = { effectiveType?: string; saveData?: boolean };
+
+const SLOW_CONNECTION_TYPES = ['slow-2g', '2g', '3g'];
+
+/** Whether the browser reports Data Saver or a slow connection, where preloading would compete with the video */
+export function isConstrainedConnection(
+    connection: NetworkInformation | undefined = (navigator as Navigator & { connection?: NetworkInformation })
+        .connection,
+): boolean {
+    return !!connection && (!!connection.saveData || SLOW_CONNECTION_TYPES.includes(connection.effectiveType ?? ''));
+}
 
 const isPositive = (value: unknown): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -137,11 +159,17 @@ function decodeImage(url: string): Promise<HTMLImageElement> {
 }
 
 /**
- * Loads the filmstrip_v2 manifest once, then fetches sprite sheets only as times on them are requested.
- * Keeps the most recently used sheets and releases the rest.
+ * Loads the filmstrip_v2 manifest once, then downloads sprite sheets as times on them are requested, or all of
+ * them up front for a short filmstrip. Downloaded sheets stay compressed until shown; only the most recently
+ * shown sheets stay decoded.
  */
 export default class FilmstripV2Loader implements FilmstripSheetSource {
     abortController = new AbortController();
+
+    activePreloads = 0;
+
+    /** Downloaded sheets, kept compressed until destroy */
+    blobUrls = new Map<number, string>();
 
     createUrl: Options['createUrl'];
 
@@ -152,28 +180,44 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
     debounceTimeoutId?: number;
 
+    decodedBytes = 0;
+
     fetchBlobUrl: Options['fetchBlobUrl'];
 
     fetchJson: Options['fetchJson'];
 
     isDestroyed = false;
 
+    isPreloadDone = false;
+
+    isPreloading = false;
+
     loadImage: NonNullable<Options['loadImage']>;
 
     manifest?: FilmstripV2Manifest;
 
-    maxSheets: number;
+    maxDecodedBytes: number;
 
     onMetric?: Options['onMetric'];
 
     onSheetReady?: Options['onSheetReady'];
 
+    pendingBlobs = new Map<number, Promise<string | undefined>>();
+
     pendingSheets = new Map<number, Promise<Sheet | undefined>>();
+
+    preloadConcurrency: number;
+
+    preloadMaxSheets: number;
+
+    preloadQueue: number[] = [];
+
+    preloadStartTime?: number;
 
     /** Built once per sheet: each build gets a new cache buster, which would defeat the HTTP cache */
     sheetUrls = new Map<number, string>();
 
-    /** Loaded sheets, least recently used first */
+    /** Decoded sheets, least recently used first */
     sheets = new Map<number, Sheet>();
 
     unavailableReason?: FilmstripV2UnavailableReason;
@@ -184,27 +228,36 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         fetchBlobUrl,
         fetchJson,
         loadImage = decodeImage,
-        maxSheets = DEFAULT_MAX_SHEETS,
+        maxDecodedBytes = DEFAULT_MAX_DECODED_BYTES,
         onMetric,
         onSheetReady,
+        preloadConcurrency = DEFAULT_PRELOAD_CONCURRENCY,
+        preloadMaxSheets = DEFAULT_PRELOAD_MAX_SHEETS,
     }: Options) {
         this.createUrl = createUrl;
         this.debounceMs = debounceMs;
         this.fetchBlobUrl = fetchBlobUrl;
         this.fetchJson = fetchJson;
         this.loadImage = loadImage;
-        this.maxSheets = maxSheets;
+        this.maxDecodedBytes = maxDecodedBytes;
         this.onMetric = onMetric;
         this.onSheetReady = onSheetReady;
+        this.preloadConcurrency = Math.max(1, Math.floor(preloadConcurrency));
+        this.preloadMaxSheets = preloadMaxSheets;
     }
 
     destroy(): void {
         this.isDestroyed = true;
+        this.isPreloading = false;
+        this.preloadQueue = [];
         this.cancelDebounce();
         this.abortController.abort();
+        this.pendingBlobs.clear();
         this.pendingSheets.clear();
-        this.sheets.forEach(({ url }) => URL.revokeObjectURL(url));
+        this.blobUrls.forEach(url => URL.revokeObjectURL(url));
+        this.blobUrls.clear();
         this.sheets.clear();
+        this.decodedBytes = 0;
     }
 
     /**
@@ -249,7 +302,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
     }
 
     /**
-     * @return the tile for a time if its sheet is loaded
+     * @return the tile for a time if its sheet is decoded
      */
     getTile(time: number): FilmstripV2Tile | undefined {
         if (!this.manifest) {
@@ -273,9 +326,42 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         return { height, image: sheet.image, url: sheet.url, width, x, y };
     }
 
+    /** Whether the sheet for a time is downloaded */
+    hasSheetAt(time: number): boolean {
+        return !!this.manifest && this.blobUrls.has(getSheetForTime(this.manifest, time));
+    }
+
+    /** Whether the filmstrip is short enough to download every sheet */
+    canPreload(): boolean {
+        return !!this.manifest && this.manifest.sheets <= this.preloadMaxSheets;
+    }
+
     /**
-     * Starts loading the sheet for a time. By default waits until requests have stayed on the same sheet
-     * for debounceMs, so a pointer sweeping the scrubber only fetches the sheets it stops on.
+     * Downloads every sheet not downloaded yet, nearest to the time first, preloadConcurrency at a time.
+     * Resumes from the new time after pausePreload().
+     */
+    startPreload(time: number): void {
+        if (!this.manifest || !this.canPreload() || this.isDestroyed || this.isPreloadDone || this.isPreloading) {
+            return;
+        }
+
+        const startSheet = getSheetForTime(this.manifest, time);
+        this.preloadQueue = Array.from({ length: this.manifest.sheets }, (_, index) => index + 1)
+            .filter(sheet => !this.blobUrls.has(sheet))
+            .sort((a, b) => Math.abs(a - startSheet) - Math.abs(b - startSheet) || a - b);
+        this.preloadStartTime = this.preloadStartTime ?? performance.now();
+        this.isPreloading = true;
+        this.pumpPreload();
+    }
+
+    /** Stops starting preload downloads. Downloads already running finish. */
+    pausePreload(): void {
+        this.isPreloading = false;
+    }
+
+    /**
+     * Starts loading the sheet for a time. A sheet that isn't downloaded yet waits until requests have stayed on
+     * it for debounceMs, so a pointer sweeping the scrubber only downloads the sheets it stops on.
      */
     requestSheetAt(time: number, { immediate = false }: { immediate?: boolean } = {}): void {
         if (!this.manifest || this.isDestroyed) {
@@ -287,7 +373,8 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
             return;
         }
 
-        if (immediate) {
+        // Decoding a downloaded sheet costs no network, so it doesn't wait
+        if (immediate || this.blobUrls.has(sheet) || this.pendingBlobs.has(sheet)) {
             if (this.debouncedSheet === sheet) {
                 this.cancelDebounce();
             }
@@ -314,12 +401,89 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         this.debouncedSheet = undefined;
     }
 
+    decodeSheet(sheetNumber: number, url: string): Promise<Sheet | undefined> {
+        return this.loadImage(url).then(
+            image => {
+                if (this.isDestroyed) {
+                    return undefined;
+                }
+
+                const sheet = { bytes: image.naturalWidth * image.naturalHeight * BYTES_PER_PIXEL, image, url };
+                this.sheets.set(sheetNumber, sheet);
+                this.decodedBytes += sheet.bytes;
+                this.evictSheets();
+                this.onSheetReady?.(sheetNumber);
+
+                return sheet;
+            },
+            () => {
+                // Drops the download so a later request fetches the sheet again
+                if (this.blobUrls.get(sheetNumber) === url) {
+                    this.blobUrls.delete(sheetNumber);
+                    URL.revokeObjectURL(url);
+                }
+                if (!this.isDestroyed) {
+                    this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { reason: 'decode', sheet: sheetNumber });
+                }
+                return undefined;
+            },
+        );
+    }
+
+    // Releases decoded sheets past the budget, keeping their downloads. Always keeps the newest one.
     evictSheets(): void {
-        while (this.sheets.size > this.maxSheets) {
+        while (this.decodedBytes > this.maxDecodedBytes && this.sheets.size > 1) {
             const [sheetNumber, sheet] = this.sheets.entries().next().value as [number, Sheet];
             this.sheets.delete(sheetNumber);
-            URL.revokeObjectURL(sheet.url);
+            this.decodedBytes -= sheet.bytes;
         }
+    }
+
+    /**
+     * @return the blob URL of a downloaded sheet, or undefined if the download failed
+     */
+    fetchSheet(sheetNumber: number, { isPreload = false }: { isPreload?: boolean } = {}): Promise<string | undefined> {
+        const blobUrl = this.blobUrls.get(sheetNumber);
+        if (blobUrl) {
+            return Promise.resolve(blobUrl);
+        }
+
+        const pending = this.pendingBlobs.get(sheetNumber);
+        if (pending) {
+            return pending;
+        }
+
+        const startTime = performance.now();
+        const promise = this.fetchBlobUrl(this.getSheetUrl(sheetNumber), this.abortController.signal)
+            .then(url => {
+                if (this.isDestroyed) {
+                    URL.revokeObjectURL(url);
+                    return undefined;
+                }
+
+                this.blobUrls.set(sheetNumber, url);
+                this.onMetric?.(FILMSTRIP_V2_METRIC.sheetLoaded, {
+                    duration_ms: Math.round(performance.now() - startTime),
+                    preload: isPreload,
+                    sheet: sheetNumber,
+                });
+
+                return url;
+            })
+            .catch(() => {
+                if (!this.isDestroyed) {
+                    this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { preload: isPreload, sheet: sheetNumber });
+                }
+                return undefined;
+            })
+            .finally(() => {
+                if (this.pendingBlobs.get(sheetNumber) === promise) {
+                    this.pendingBlobs.delete(sheetNumber);
+                }
+            });
+
+        this.pendingBlobs.set(sheetNumber, promise);
+        return promise;
     }
 
     getSheetUrl(sheet: number): string {
@@ -331,47 +495,15 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         return url;
     }
 
+    /** Downloads the sheet if needed, then decodes it */
     loadSheet(sheetNumber: number): Promise<Sheet | undefined> {
         const pending = this.pendingSheets.get(sheetNumber);
         if (pending) {
             return pending;
         }
 
-        const startTime = performance.now();
-        const { signal } = this.abortController;
-
-        const promise = this.fetchBlobUrl(this.getSheetUrl(sheetNumber), signal)
-            .then(url =>
-                this.loadImage(url).then(
-                    image => ({ image, url }),
-                    error => {
-                        URL.revokeObjectURL(url);
-                        throw error;
-                    },
-                ),
-            )
-            .then(sheet => {
-                if (this.isDestroyed) {
-                    URL.revokeObjectURL(sheet.url);
-                    return undefined;
-                }
-
-                this.sheets.set(sheetNumber, sheet);
-                this.evictSheets();
-                this.onMetric?.(FILMSTRIP_V2_METRIC.sheetLoaded, {
-                    duration_ms: Math.round(performance.now() - startTime),
-                    sheet: sheetNumber,
-                });
-                this.onSheetReady?.(sheetNumber);
-
-                return sheet;
-            })
-            .catch(() => {
-                if (!this.isDestroyed) {
-                    this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { sheet: sheetNumber });
-                }
-                return undefined;
-            })
+        const promise = this.fetchSheet(sheetNumber)
+            .then(url => (url && !this.isDestroyed ? this.decodeSheet(sheetNumber, url) : undefined))
             .finally(() => {
                 if (this.pendingSheets.get(sheetNumber) === promise) {
                     this.pendingSheets.delete(sheetNumber);
@@ -380,6 +512,36 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
         this.pendingSheets.set(sheetNumber, promise);
         return promise;
+    }
+
+    pumpPreload(): void {
+        while (
+            this.isPreloading &&
+            !this.isDestroyed &&
+            this.activePreloads < this.preloadConcurrency &&
+            this.preloadQueue.length
+        ) {
+            const sheet = this.preloadQueue.shift() as number;
+            if (!this.blobUrls.has(sheet)) {
+                this.activePreloads += 1;
+                this.fetchSheet(sheet, { isPreload: true }).then(() => {
+                    this.activePreloads -= 1;
+                    this.pumpPreload();
+                });
+            }
+        }
+
+        if (this.isDestroyed || this.isPreloadDone || this.preloadQueue.length || this.activePreloads) {
+            return;
+        }
+
+        // A sheet that failed is left for on-demand requests to retry
+        this.isPreloadDone = true;
+        this.isPreloading = false;
+        this.onMetric?.(FILMSTRIP_V2_METRIC.preloadDone, {
+            duration_ms: Math.round(performance.now() - (this.preloadStartTime ?? performance.now())),
+            sheets: this.blobUrls.size,
+        });
     }
 
     setUnavailable(reason: FilmstripV2UnavailableReason): undefined {

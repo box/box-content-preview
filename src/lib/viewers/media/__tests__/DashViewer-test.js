@@ -1221,6 +1221,91 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(dash.filmstripV2Loader).toBeUndefined();
             dash = null;
         });
+
+        describe('preload', () => {
+            const setBufferedTo = end =>
+                Object.defineProperty(dash.mediaEl, 'buffered', {
+                    configurable: true,
+                    value: { end: () => end, length: 1, start: () => 0 },
+                });
+            const fetchedSheet2 = () => stubs.fetchBlobUrl.mock.calls.some(([url]) => url === 'https://dl/2.webp');
+
+            beforeEach(() => {
+                dash.mediaEl = document.createElement('video');
+                Object.defineProperty(dash.mediaEl, 'duration', { configurable: true, value: 128 });
+                setBufferedTo(5);
+                stubs.fetchBlobUrl.mockImplementation(url => Promise.resolve(`blob:${url}`));
+            });
+
+            afterEach(() => {
+                delete navigator.connection;
+            });
+
+            test('should preload once the playhead sheet is downloaded and enough is buffered', async () => {
+                dash.loadFilmStrip();
+                await flushPromises();
+
+                expect(dash.isFilmstripV2PreloadOn).toBe(true);
+                expect(fetchedSheet2()).toBe(false);
+
+                setBufferedTo(20);
+                dash.mediaEl.dispatchEvent(new Event('progress'));
+                await flushPromises();
+
+                expect(fetchedSheet2()).toBe(true);
+                expect(dash.filmstripV2Loader.isPreloadDone).toBe(true);
+                expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_preload_done', expect.any(Object));
+
+                dash.mediaEl.dispatchEvent(new Event('timeupdate'));
+
+                expect(dash.isFilmstripV2PreloadOn).toBe(false);
+            });
+
+            test('should pause the preload while seeking', async () => {
+                dash.loadFilmStrip();
+                await flushPromises();
+                const pausePreload = jest.spyOn(dash.filmstripV2Loader, 'pausePreload');
+                const startPreload = jest.spyOn(dash.filmstripV2Loader, 'startPreload');
+                setBufferedTo(20);
+                Object.defineProperty(dash.mediaEl, 'seeking', { configurable: true, value: true });
+
+                dash.mediaEl.dispatchEvent(new Event('seeking'));
+
+                expect(pausePreload).toBeCalled();
+                expect(startPreload).not.toBeCalled();
+            });
+
+            test.each`
+                description                     | connection                 | features
+                ${'under Data Saver'}           | ${{ saveData: true }}      | ${undefined}
+                ${'on a 3g connection'}         | ${{ effectiveType: '3g' }} | ${undefined}
+                ${'when preloadMaxSheets is 0'} | ${undefined}               | ${{ useFilmstripV2: { preloadMaxSheets: 0 } }}
+            `('should not preload $description', async ({ connection, features }) => {
+                Object.defineProperty(navigator, 'connection', { configurable: true, value: connection });
+                dash.options.features = features;
+                setBufferedTo(20);
+
+                dash.loadFilmStrip();
+                await flushPromises();
+                dash.mediaEl.dispatchEvent(new Event('progress'));
+                await flushPromises();
+
+                expect(dash.isFilmstripV2PreloadOn).toBe(false);
+                expect(fetchedSheet2()).toBe(false);
+            });
+
+            test('should pass the feature config to the loader', () => {
+                dash.options.features = {
+                    useFilmstripV2: { maxDecodedBytes: 100, preloadConcurrency: 3, preloadMaxSheets: 28 },
+                };
+
+                dash.loadFilmStrip();
+
+                expect(dash.filmstripV2Loader.maxDecodedBytes).toBe(100);
+                expect(dash.filmstripV2Loader.preloadConcurrency).toBe(3);
+                expect(dash.filmstripV2Loader.preloadMaxSheets).toBe(28);
+            });
+        });
     });
 
     describe('loadTranscription()', () => {

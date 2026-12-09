@@ -8,6 +8,7 @@ import {
     USE_FILMSTRIP_V2,
 } from '../../constants';
 import { ERROR_CODE, MEDIA_METRIC, MEDIA_METRIC_EVENTS, VIEWER_EVENT } from '../../events';
+import { getFeatureConfig } from '../../featureChecking';
 import { getRepresentation } from '../../file';
 import getLanguageName from '../../lang';
 import PreviewError from '../../PreviewError';
@@ -23,8 +24,8 @@ import VideoGuidesOverlay from '../controls/media/VideoGuidesOverlay';
 import VideoBaseViewer from './VideoBaseViewer';
 import PrefetchedFrameVideo from './PrefetchedFrameVideo';
 import VideoSeekPreview from './VideoSeekPreview';
-import FilmstripV2Loader, { FILMSTRIP_V2_METRIC, FILMSTRIP_V2_REP } from './FilmstripV2Loader';
-import { isTimeBuffered } from '../controls/media/utils';
+import FilmstripV2Loader, { FILMSTRIP_V2_METRIC, FILMSTRIP_V2_REP, isConstrainedConnection } from './FilmstripV2Loader';
+import { getBufferedAhead, isTimeBuffered } from '../controls/media/utils';
 import { clearPrefetchedSegments, prefetchSegmentsAt } from './DashSegmentPrefetcher';
 
 const CSS_CLASS_DASH = 'bp-media-dash';
@@ -45,6 +46,10 @@ const VIDEO_SEEK_IMPROVEMENTS_ENABLED = 'videoSeekImprovements.enabled';
 const SEEK_PREVIEW_SPINNER_DELAY_MS = 1000;
 // Debounce so a moving pointer prefetches only where it stops
 const PREFETCH_DELAY_MS = 100;
+const FILMSTRIP_V2_FEATURE = 'useFilmstripV2';
+// Filmstrip preloading waits until this much video is buffered ahead, so it doesn't compete with playback
+const FILMSTRIP_V2_PRELOAD_BUFFER_S = 10;
+const FILMSTRIP_V2_PRELOAD_EVENTS = ['progress', 'seeked', 'seeking', 'timeupdate', 'waiting'];
 
 class DashViewer extends VideoBaseViewer {
     /** @property {Object} - shakaExtern.TextDisplayer that displays auto-generated captions, if available */
@@ -70,6 +75,9 @@ class DashViewer extends VideoBaseViewer {
 
     /** @property {FilmstripV2Loader|undefined} - Loads filmstrip_v2 sheets, set once loading starts */
     filmstripV2Loader;
+
+    /** @property {boolean} - Whether this filmstrip preloads every sheet */
+    isFilmstripV2PreloadOn = false;
 
     /** @property {VideoSeekPreview|undefined} - Shows the filmstrip frame until the seek target paints */
     seekPreview;
@@ -130,6 +138,7 @@ class DashViewer extends VideoBaseViewer {
         this.frameStep = this.frameStep.bind(this);
         this.movePlayback = this.movePlayback.bind(this);
         this.updateExperiences = this.updateExperiences.bind(this);
+        this.updateFilmstripV2Preload = this.updateFilmstripV2Preload.bind(this);
     }
 
     /**
@@ -195,6 +204,7 @@ class DashViewer extends VideoBaseViewer {
         }
 
         if (this.filmstripV2Loader) {
+            this.unbindFilmstripV2Preload();
             this.filmstripV2Loader.destroy();
             this.filmstripV2Loader = undefined;
         }
@@ -1104,15 +1114,23 @@ class DashViewer extends VideoBaseViewer {
             return;
         }
 
+        const { maxDecodedBytes, preloadConcurrency, preloadMaxSheets } = getFeatureConfig(
+            this.options.features,
+            FILMSTRIP_V2_FEATURE,
+        );
         const loader = new FilmstripV2Loader({
             createUrl: asset => this.createContentUrlV2(template, asset),
             fetchBlobUrl: (url, signal) => this.fetchContentAsBlobUrl(url, { signal }),
             fetchJson: (url, signal) => this.api.get(url, { headers: this.appendAuthHeader(), signal, type: 'json' }),
+            maxDecodedBytes,
             onMetric: (event, data) => this.emitMetric(event, data),
             onSheetReady: () => {
                 this.seekPreview?.handleSheetReady();
+                this.updateFilmstripV2Preload();
                 this.renderUI();
             },
+            preloadConcurrency,
+            preloadMaxSheets,
         });
 
         this.filmstripV2Loader = loader;
@@ -1133,11 +1151,69 @@ class DashViewer extends VideoBaseViewer {
 
                 loader.requestSheetAt(this.mediaEl.currentTime, { immediate: true });
                 this.initSeekPreview();
+                this.bindFilmstripV2Preload();
                 this.renderUI();
             })
             .catch(err => {
                 console.warn('FilmstripV2 load failed', err); // eslint-disable-line no-console
             });
+    }
+
+    /**
+     * Preloads every sheet of a short filmstrip once playback is healthy, unless the browser reports Data Saver or
+     * a slow connection.
+     *
+     * @private
+     * @return {void}
+     */
+    bindFilmstripV2Preload() {
+        if (!this.filmstripV2Loader?.canPreload() || !this.mediaEl || isConstrainedConnection()) {
+            return;
+        }
+
+        this.isFilmstripV2PreloadOn = true;
+        FILMSTRIP_V2_PRELOAD_EVENTS.forEach(event =>
+            this.mediaEl.addEventListener(event, this.updateFilmstripV2Preload),
+        );
+        this.updateFilmstripV2Preload();
+    }
+
+    unbindFilmstripV2Preload() {
+        this.isFilmstripV2PreloadOn = false;
+        FILMSTRIP_V2_PRELOAD_EVENTS.forEach(event =>
+            this.mediaEl?.removeEventListener(event, this.updateFilmstripV2Preload),
+        );
+    }
+
+    /**
+     * Runs the preload only while the sheet at the playhead is downloaded and the video is buffered well ahead,
+     * so it pauses during startup, seeks, and rebuffering.
+     *
+     * @private
+     * @return {void}
+     */
+    updateFilmstripV2Preload() {
+        const loader = this.filmstripV2Loader;
+        if (!this.isFilmstripV2PreloadOn || !loader || !this.mediaEl) {
+            return;
+        }
+
+        if (loader.isPreloadDone) {
+            this.unbindFilmstripV2Preload();
+            return;
+        }
+
+        const { buffered, currentTime, duration, seeking } = this.mediaEl;
+        const isHealthy =
+            !seeking &&
+            loader.hasSheetAt(currentTime) &&
+            getBufferedAhead(buffered, currentTime, duration) >= FILMSTRIP_V2_PRELOAD_BUFFER_S;
+
+        if (isHealthy) {
+            loader.startPreload(currentTime);
+        } else {
+            loader.pausePreload();
+        }
     }
 
     /**

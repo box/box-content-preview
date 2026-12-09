@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+    getBufferedAhead,
     getBufferedTrackStops,
     getPercent,
     isTimeBuffered,
@@ -37,6 +38,24 @@ describe('utils', () => {
             expect(getBufferedTrackStops({ ...options, bufferedRange: createRanges([[0, 10]]), durationTime: 0 })).toBe(
                 'u 100%',
             );
+        });
+    });
+
+    describe('getBufferedAhead', () => {
+        const bufferedRange: TimeRanges = {
+            end: (index: number) => [10, 99.8][index],
+            length: 2,
+            start: (index: number) => [0, 20][index],
+        };
+
+        test.each([
+            [0, 10],
+            [4, 6],
+            [10, 0],
+            [15, 0],
+            [30, Infinity],
+        ])('at %s should return %s', (time, expected) => {
+            expect(getBufferedAhead(bufferedRange, time, 100)).toBe(expected);
         });
     });
 

@@ -3,6 +3,7 @@ import FilmstripV2Loader, {
     FilmstripV2Manifest,
     getSheetForTime,
     getTileRect,
+    isConstrainedConnection,
     Options,
     validateManifest,
 } from '../FilmstripV2Loader';
@@ -21,6 +22,7 @@ const MANIFEST: FilmstripV2Manifest = {
 };
 const SHEET_WIDTH = 8 * 160;
 const SHEET_HEIGHT = 8 * 90;
+const SHEET_BYTES = SHEET_WIDTH * SHEET_HEIGHT * 4;
 
 const createImage = (): HTMLImageElement =>
     ({ naturalHeight: SHEET_HEIGHT, naturalWidth: SHEET_WIDTH }) as unknown as HTMLImageElement;
@@ -215,10 +217,10 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             expect(fetchBlobUrl).toHaveBeenCalledWith('https://dl.box.com/filmstrip_v2/2.webp', expect.anything());
         });
 
-        test('should keep at most maxSheets and revoke the least recently used one', async () => {
-            const { loader } = createLoader({
+        test('should keep decoded sheets within maxDecodedBytes but keep every download', async () => {
+            const { fetchBlobUrl, loader } = createLoader({
                 fetchJson: () => Promise.resolve({ ...MANIFEST, duration: 640, sheets: 10 }),
-                maxSheets: 2,
+                maxDecodedBytes: 2 * SHEET_BYTES,
             });
             await loader.load();
 
@@ -231,54 +233,235 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             loader.requestSheetAt(128, { immediate: true });
             await flush();
 
-            expect(revokeObjectURL).toHaveBeenCalledWith('blob:https://dl.box.com/filmstrip_v2/2.webp');
             expect(Array.from(loader.sheets.keys())).toEqual([1, 3]);
+            expect(loader.decodedBytes).toBe(2 * SHEET_BYTES);
+            expect(revokeObjectURL).not.toHaveBeenCalled();
+
+            // A downloaded sheet decodes again without the debounce or another download
+            loader.requestSheetAt(70);
+            await flush();
+
+            expect(loader.getTile(70)).toBeDefined();
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(3);
         });
 
-        test('should build each sheet URL once', async () => {
-            const createUrl = jest.fn((asset: string) => `https://dl.box.com/${asset}?_cache_buster=${Math.random()}`);
-            const { fetchBlobUrl, loader } = createLoader({
-                createUrl,
-                fetchJson: () => Promise.resolve({ ...MANIFEST, duration: 640, sheets: 10 }),
-                maxSheets: 1,
-            });
+        test('should keep the newest sheet decoded even when it alone is over budget', async () => {
+            const { loader } = createLoader({ maxDecodedBytes: 1 });
             await loader.load();
 
             loader.requestSheetAt(0, { immediate: true });
             await flush();
-            loader.requestSheetAt(64, { immediate: true });
-            await flush();
-            loader.requestSheetAt(0, { immediate: true });
-            await flush();
 
-            expect(fetchBlobUrl.mock.calls[0][0]).toBe(fetchBlobUrl.mock.calls[2][0]);
-            expect(createUrl).toHaveBeenCalledTimes(3); // manifest.json, 1.webp, 2.webp
+            expect(loader.getTile(0)).toBeDefined();
         });
 
-        test('should report a sheet that fails and allow it to be requested again', async () => {
+        test('should report a sheet that fails and retry it with the same URL', async () => {
             const onMetric = jest.fn();
+            const createUrl = jest.fn((asset: string) => `https://dl.box.com/${asset}?_cache_buster=${Math.random()}`);
             const fetchBlobUrl = jest.fn().mockRejectedValueOnce(new Error('404')).mockResolvedValue('blob:1');
-            const { loader } = createLoader({ fetchBlobUrl, onMetric });
+            const { loader } = createLoader({ createUrl, fetchBlobUrl, onMetric });
             await loader.load();
 
             loader.requestSheetAt(0, { immediate: true });
             await flush();
-            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { sheet: 1 });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { preload: false, sheet: 1 });
 
             loader.requestSheetAt(0, { immediate: true });
             await flush();
             expect(loader.getTile(0)).toBeDefined();
+            expect(fetchBlobUrl.mock.calls[0][0]).toBe(fetchBlobUrl.mock.calls[1][0]);
         });
 
-        test('should revoke the blob URL of a sheet that fails to decode', async () => {
-            const { loader } = createLoader({ loadImage: () => Promise.reject(new Error('decode')) });
+        test('should drop the download of a sheet that fails to decode so it downloads again', async () => {
+            const onMetric = jest.fn();
+            const { fetchBlobUrl, loader } = createLoader({
+                loadImage: jest.fn().mockRejectedValueOnce(new Error('decode')).mockResolvedValue(createImage()),
+                onMetric,
+            });
             await loader.load();
 
             loader.requestSheetAt(0, { immediate: true });
             await flush();
 
             expect(revokeObjectURL).toHaveBeenCalledWith('blob:https://dl.box.com/filmstrip_v2/1.webp');
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { reason: 'decode', sheet: 1 });
             expect(loader.getTile(0)).toBeUndefined();
+            expect(loader.hasSheetAt(0)).toBe(false);
+
+            loader.requestSheetAt(0, { immediate: true });
+            await flush();
+
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(2);
+            expect(loader.getTile(0)).toBeDefined();
+        });
+    });
+
+    describe('preload', () => {
+        // Five sheets
+        const FIVE_SHEETS = { ...MANIFEST, duration: 300, sheets: 5 };
+        const sheetOf = (url: string): number => Number(/(\d+)\.webp/.exec(url)?.[1]);
+
+        const createTrackedFetch = () => {
+            const state = { inFlight: 0, maxInFlight: 0 };
+            const fetchBlobUrl = jest.fn((url: string) => {
+                state.inFlight += 1;
+                state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
+                return wait(1).then(() => {
+                    state.inFlight -= 1;
+                    return `blob:${url}`;
+                });
+            });
+            return { fetchBlobUrl, state };
+        };
+
+        test.each`
+            sheets | preloadMaxSheets | expected
+            ${5}   | ${6}             | ${true}
+            ${6}   | ${6}             | ${true}
+            ${7}   | ${6}             | ${false}
+            ${1}   | ${0}             | ${false}
+        `(
+            'should return $expected from canPreload() for $sheets sheets with preloadMaxSheets $preloadMaxSheets',
+            async ({ expected, preloadMaxSheets, sheets }) => {
+                const { loader } = createLoader({
+                    fetchJson: () => Promise.resolve({ ...MANIFEST, duration: sheets * 64, sheets }),
+                    preloadMaxSheets,
+                });
+                expect(loader.canPreload()).toBe(false);
+
+                await loader.load();
+
+                expect(loader.canPreload()).toBe(expected);
+            },
+        );
+
+        test('should download every sheet nearest the time first, one at a time, without decoding', async () => {
+            const onMetric = jest.fn();
+            const loadImage = jest.fn(() => Promise.resolve(createImage()));
+            const { fetchBlobUrl, state } = createTrackedFetch();
+            const { loader } = createLoader({
+                fetchBlobUrl,
+                fetchJson: () => Promise.resolve(FIVE_SHEETS),
+                loadImage,
+                onMetric,
+            });
+            await loader.load();
+
+            loader.startPreload(130);
+            await wait(30);
+
+            expect(fetchBlobUrl.mock.calls.map(([url]) => sheetOf(url))).toEqual([3, 2, 4, 1, 5]);
+            expect(state.maxInFlight).toBe(1);
+            expect(loadImage).not.toHaveBeenCalled();
+            expect(loader.isPreloadDone).toBe(true);
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.preloadDone, {
+                duration_ms: expect.any(Number),
+                sheets: 5,
+            });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetLoaded, {
+                duration_ms: expect.any(Number),
+                preload: true,
+                sheet: 3,
+            });
+        });
+
+        test('should download preloadConcurrency sheets at once', async () => {
+            const { fetchBlobUrl, state } = createTrackedFetch();
+            const { loader } = createLoader({
+                fetchBlobUrl,
+                fetchJson: () => Promise.resolve(FIVE_SHEETS),
+                preloadConcurrency: 2,
+            });
+            await loader.load();
+
+            loader.startPreload(0);
+            await wait(30);
+
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(5);
+            expect(state.maxInFlight).toBe(2);
+        });
+
+        test('should stop starting downloads when paused and resume from the new time', async () => {
+            const downloads: { resolve: (url: string) => void; url: string }[] = [];
+            const fetchBlobUrl = jest.fn((url: string) => {
+                const download = deferred<string>();
+                downloads.push({ resolve: download.resolve, url });
+                return download.promise;
+            });
+            const { loader } = createLoader({ fetchBlobUrl, fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            await loader.load();
+
+            loader.startPreload(0);
+            loader.pausePreload();
+            downloads[0].resolve('blob:1');
+            await flush();
+
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(1);
+
+            loader.startPreload(299);
+
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(2);
+            expect(sheetOf(downloads[1].url)).toBe(5);
+        });
+
+        test('should share a download already started for the playhead', async () => {
+            const { fetchBlobUrl, loader } = createLoader({ fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            await loader.load();
+
+            loader.requestSheetAt(0, { immediate: true });
+            loader.startPreload(0);
+            await wait(30);
+
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(5);
+            expect(fetchBlobUrl.mock.calls.map(([url]) => sheetOf(url))).toEqual([1, 2, 3, 4, 5]);
+        });
+
+        test('should do nothing for a filmstrip over preloadMaxSheets', async () => {
+            const { fetchBlobUrl, loader } = createLoader({
+                fetchJson: () => Promise.resolve(FIVE_SHEETS),
+                preloadMaxSheets: 4,
+            });
+            await loader.load();
+
+            loader.startPreload(0);
+            await flush();
+
+            expect(fetchBlobUrl).not.toHaveBeenCalled();
+        });
+
+        test('should finish past a sheet that fails and leave it for on-demand requests', async () => {
+            const onMetric = jest.fn();
+            const fetchBlobUrl = jest.fn((url: string) =>
+                url.endsWith('2.webp') ? Promise.reject(new Error('500')) : Promise.resolve(`blob:${url}`),
+            );
+            const { loader } = createLoader({ fetchBlobUrl, onMetric });
+            await loader.load();
+
+            loader.startPreload(0);
+            await wait(10);
+
+            expect(loader.isPreloadDone).toBe(true);
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { preload: true, sheet: 2 });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.preloadDone, {
+                duration_ms: expect.any(Number),
+                sheets: 2,
+            });
+
+            loader.startPreload(0);
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(3);
+        });
+    });
+
+    describe('isConstrainedConnection()', () => {
+        test.each`
+            connection                      | expected
+            ${undefined}                    | ${false}
+            ${{ effectiveType: '4g' }}      | ${false}
+            ${{ effectiveType: '3g' }}      | ${true}
+            ${{ effectiveType: 'slow-2g' }} | ${true}
+            ${{ saveData: true }}           | ${true}
+        `('should return $expected for $connection', ({ connection, expected }) => {
+            expect(isConstrainedConnection(connection)).toBe(expected);
         });
     });
 
