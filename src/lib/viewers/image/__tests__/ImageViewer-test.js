@@ -130,6 +130,30 @@ describe('lib/viewers/image/ImageViewer', () => {
         );
     });
 
+    describe('isNavigationTransitionEnabled()', () => {
+        test.each`
+            enabled  | isComparing  | expected
+            ${true}  | ${undefined} | ${true}
+            ${true}  | ${false}     | ${true}
+            ${true}  | ${true}      | ${false}
+            ${false} | ${false}     | ${false}
+        `(
+            'should return $expected when the feature is $enabled and isComparing is $isComparing',
+            ({ enabled, expected, isComparing }) => {
+                image.options.features = { imageNavigationTransition: { enabled } };
+                image.options.isComparing = isComparing;
+
+                expect(image.isNavigationTransitionEnabled()).toBe(expected);
+            },
+        );
+
+        test('should return false without the feature', () => {
+            image.options.features = {};
+
+            expect(image.isNavigationTransitionEnabled()).toBe(false);
+        });
+    });
+
     describe('load()', () => {
         test('should fetch the image as a blob URL and load it', () => {
             const blobUrl = 'blob:http://example.com/blob-id';

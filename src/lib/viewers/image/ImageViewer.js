@@ -11,6 +11,7 @@ import {
     CLASS_INVISIBLE,
     DISCOVERABILITY_ATTRIBUTE,
     IMAGE_FTUX_CURSOR_SEEN_KEY,
+    IMAGE_NAVIGATION_TRANSITION,
     STATUS_ERROR,
     STATUS_NONE,
     STATUS_PENDING,
@@ -178,6 +179,16 @@ class ImageViewer extends ImageBaseViewer {
             this.imageEl.src = blobUrl;
             super.handleAssetAndRepLoad();
         });
+    }
+
+    /**
+     * Whether to slide between images on collection navigation. Off during version comparison,
+     * which shows two previews side by side.
+     *
+     * @return {boolean}
+     */
+    isNavigationTransitionEnabled() {
+        return this.featureEnabled(IMAGE_NAVIGATION_TRANSITION) && !this.options.isComparing;
     }
 
     /**
