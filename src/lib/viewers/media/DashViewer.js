@@ -49,6 +49,9 @@ const PREFETCH_DELAY_MS = 100;
 const FILMSTRIP_V2_FEATURE = 'useFilmstripV2';
 // Filmstrip preloading waits until this much video is buffered ahead, so it doesn't compete with playback
 const FILMSTRIP_V2_PRELOAD_BUFFER_S = 10;
+// Preload this many sheets at once when the measured bandwidth is FILMSTRIP_V2_FAST_BANDWIDTH_RATIO times the video's
+const FILMSTRIP_V2_FAST_PRELOAD_CONCURRENCY = 2;
+const FILMSTRIP_V2_FAST_BANDWIDTH_RATIO = 4;
 const FILMSTRIP_V2_PRELOAD_EVENTS = ['progress', 'seeked', 'seeking', 'timeupdate', 'waiting'];
 
 class DashViewer extends VideoBaseViewer {
@@ -75,6 +78,9 @@ class DashViewer extends VideoBaseViewer {
 
     /** @property {FilmstripV2Loader|undefined} - Loads filmstrip_v2 sheets, set once loading starts */
     filmstripV2Loader;
+
+    /** @property {number|undefined} - Fixed preload concurrency from the feature config, instead of adapting it */
+    filmstripV2PreloadConcurrency;
 
     /** @property {boolean} - Whether this filmstrip preloads every sheet */
     isFilmstripV2PreloadOn = false;
@@ -1134,6 +1140,7 @@ class DashViewer extends VideoBaseViewer {
         });
 
         this.filmstripV2Loader = loader;
+        this.filmstripV2PreloadConcurrency = preloadConcurrency;
         this.filmstripStatus = this.getRepStatus(filmstrip);
         // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
         this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
@@ -1210,10 +1217,28 @@ class DashViewer extends VideoBaseViewer {
             getBufferedAhead(buffered, currentTime, duration) >= FILMSTRIP_V2_PRELOAD_BUFFER_S;
 
         if (isHealthy) {
+            loader.setPreloadConcurrency(this.getFilmstripV2PreloadConcurrency());
             loader.startPreload(currentTime);
         } else {
             loader.pausePreload();
         }
+    }
+
+    /**
+     * Preloads more sheets at once only when the measured bandwidth leaves plenty of room beyond the video's bitrate.
+     *
+     * @private
+     * @return {number} sheets to download at once
+     */
+    getFilmstripV2PreloadConcurrency() {
+        if (this.filmstripV2PreloadConcurrency) {
+            return this.filmstripV2PreloadConcurrency;
+        }
+
+        const { estimatedBandwidth, streamBandwidth } = this.player?.getStats?.() || {};
+        const hasRoom =
+            streamBandwidth > 0 && estimatedBandwidth >= streamBandwidth * FILMSTRIP_V2_FAST_BANDWIDTH_RATIO;
+        return hasRoom ? FILMSTRIP_V2_FAST_PRELOAD_CONCURRENCY : 1;
     }
 
     /**

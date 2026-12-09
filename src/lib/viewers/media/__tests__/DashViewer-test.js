@@ -1294,6 +1294,38 @@ describe('lib/viewers/media/DashViewer', () => {
                 expect(fetchedSheet2()).toBe(false);
             });
 
+            test.each`
+                estimatedBandwidth | streamBandwidth | expected
+                ${8000000}         | ${2000000}      | ${2}
+                ${7999999}         | ${2000000}      | ${1}
+                ${8000000}         | ${NaN}          | ${1}
+                ${NaN}             | ${2000000}      | ${1}
+            `(
+                'should preload $expected at a time at $estimatedBandwidth bps for a $streamBandwidth bps video',
+                async ({ estimatedBandwidth, expected, streamBandwidth }) => {
+                    dash.player.getStats = () => ({ estimatedBandwidth, streamBandwidth });
+                    dash.loadFilmStrip();
+                    await flushPromises();
+
+                    setBufferedTo(20);
+                    dash.mediaEl.dispatchEvent(new Event('progress'));
+
+                    expect(dash.filmstripV2Loader.preloadConcurrency).toBe(expected);
+                },
+            );
+
+            test('should keep a concurrency set in the feature config', async () => {
+                dash.options.features = { useFilmstripV2: { preloadConcurrency: 3 } };
+                dash.player.getStats = () => ({ estimatedBandwidth: 1, streamBandwidth: 2000000 });
+                dash.loadFilmStrip();
+                await flushPromises();
+
+                setBufferedTo(20);
+                dash.mediaEl.dispatchEvent(new Event('progress'));
+
+                expect(dash.filmstripV2Loader.preloadConcurrency).toBe(3);
+            });
+
             test('should pass the feature config to the loader', () => {
                 dash.options.features = {
                     useFilmstripV2: { maxDecodedBytes: 100, preloadConcurrency: 3, preloadMaxSheets: 28 },

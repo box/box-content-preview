@@ -381,6 +381,24 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             expect(state.maxInFlight).toBe(2);
         });
 
+        test('should start more downloads right away when the concurrency rises', async () => {
+            const fetchBlobUrl = jest.fn(() => new Promise<string>(() => {}));
+            const { loader } = createLoader({ fetchBlobUrl, fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            await loader.load();
+
+            loader.startPreload(0);
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(1);
+
+            loader.setPreloadConcurrency(2);
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(2);
+        });
+
+        test.each([0, -1, NaN])('should treat a concurrency of %s as 1', concurrency => {
+            const { loader } = createLoader({ preloadConcurrency: concurrency });
+
+            expect(loader.preloadConcurrency).toBe(1);
+        });
+
         test('should stop starting downloads when paused and resume from the new time', async () => {
             const downloads: { resolve: (url: string) => void; url: string }[] = [];
             const fetchBlobUrl = jest.fn((url: string) => {

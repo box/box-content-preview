@@ -16,7 +16,7 @@ const DEFAULT_DEBOUNCE_MS = 100;
 const DEFAULT_MAX_DECODED_BYTES = 24 * 1024 * 1024;
 const DEFAULT_PRELOAD_CONCURRENCY = 1;
 // 6.4 minutes of video at 64 s per sheet
-const DEFAULT_PRELOAD_MAX_SHEETS = 6;
+const DEFAULT_PRELOAD_MAX_SHEETS = 28;
 // Absorbs float error so e.g. 0.3 / 0.1 lands on frame 3, not 2
 const EPSILON = 1e-6;
 const MANIFEST_ASSET = 'manifest.json';
@@ -63,7 +63,7 @@ export type Options = {
     onMetric?: (event: string, data: Record<string, unknown>) => void;
     /** Called once a sheet can be drawn */
     onSheetReady?: (sheet: number) => void;
-    /** Sheets downloaded at once while preloading */
+    /** Sheets downloaded at once while preloading, until setPreloadConcurrency() changes it */
     preloadConcurrency?: number;
     /** Filmstrips of up to this many sheets download every sheet; 0 turns preloading off */
     preloadMaxSheets?: number;
@@ -206,7 +206,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
     pendingSheets = new Map<number, Promise<Sheet | undefined>>();
 
-    preloadConcurrency: number;
+    preloadConcurrency = DEFAULT_PRELOAD_CONCURRENCY;
 
     preloadMaxSheets: number;
 
@@ -242,7 +242,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         this.maxDecodedBytes = maxDecodedBytes;
         this.onMetric = onMetric;
         this.onSheetReady = onSheetReady;
-        this.preloadConcurrency = Math.max(1, Math.floor(preloadConcurrency));
+        this.setPreloadConcurrency(preloadConcurrency);
         this.preloadMaxSheets = preloadMaxSheets;
     }
 
@@ -352,6 +352,14 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         this.preloadStartTime = this.preloadStartTime ?? performance.now();
         this.isPreloading = true;
         this.pumpPreload();
+    }
+
+    /** Downloads already running finish when the concurrency drops */
+    setPreloadConcurrency(concurrency: number): void {
+        this.preloadConcurrency = Math.max(1, Math.floor(concurrency) || 1);
+        if (this.isPreloading) {
+            this.pumpPreload();
+        }
     }
 
     /** Stops starting preload downloads. Downloads already running finish. */
