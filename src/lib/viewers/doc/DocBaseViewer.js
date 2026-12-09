@@ -190,6 +190,7 @@ class DocBaseViewer extends BaseViewer {
         this.handleAnnotationControlsClick = this.handleAnnotationControlsClick.bind(this);
         this.handleAnnotationControlsEscape = this.handleAnnotationControlsEscape.bind(this);
         this.attachPendingOcrSwap = this.attachPendingOcrSwap.bind(this);
+        this.scheduleAttachPendingOcrSwap = this.scheduleAttachPendingOcrSwap.bind(this);
         this.handleAnnotationCreateEvent = this.handleAnnotationCreateEvent.bind(this);
         this.handleAnnotationCreatorChangeEvent = this.handleAnnotationCreatorChangeEvent.bind(this);
         this.handleAnnotationModeChangeEvent = this.handleAnnotationModeChangeEvent.bind(this);
@@ -964,7 +965,11 @@ class DocBaseViewer extends BaseViewer {
             this.pdfViewer.setDocument(doc);
         } catch (err) {
             this.restoreFallbackDocument(fallbackState);
-            loadingTask.destroy();
+            try {
+                loadingTask.destroy();
+            } catch (e) {
+                // Ignore these errors
+            }
             console.warn('ocr_pdf failed to load, keeping the fallback representation', err); // eslint-disable-line no-console
             return;
         }
@@ -990,13 +995,25 @@ class DocBaseViewer extends BaseViewer {
             return false;
         }
 
-        const { activeId, byId } = getProp(annotatorStore.getState(), 'annotations', {});
-        return !!activeId && !!byId && !!byId[activeId];
+        const state = annotatorStore.getState();
+        const { activeId, byId } = getProp(state, 'annotations', {});
+        const annotation = activeId && byId ? byId[activeId] : null;
+        if (!annotation) {
+            return false;
+        }
+
+        return !(getProp(state, 'options.showResolved') === false && annotation.status === 'resolved');
+    }
+
+    scheduleAttachPendingOcrSwap() {
+        if (this.pendingOcrSwap) {
+            Promise.resolve().then(this.attachPendingOcrSwap);
+        }
     }
 
     setAnnotationDraftOpen(isOpen) {
         this.isAnnotationDraftOpen = isOpen;
-        this.attachPendingOcrSwap();
+        this.scheduleAttachPendingOcrSwap();
     }
 
     /**
@@ -2712,11 +2729,11 @@ class DocBaseViewer extends BaseViewer {
             this.annotator.addListener('creator_staged_change', this.handleAnnotationCreatorChangeEvent);
             this.annotator.addListener('creator_status_change', this.handleAnnotationCreatorChangeEvent);
             this.annotator.addListener('annotations_mode_change', this.handleAnnotationModeChangeEvent);
+        }
 
-            const annotatorStore = this.annotator.store;
-            if (annotatorStore && typeof annotatorStore.subscribe === 'function') {
-                this.unsubscribeAnnotatorStore = annotatorStore.subscribe(this.attachPendingOcrSwap);
-            }
+        const annotatorStore = this.annotator && this.annotator.store;
+        if (annotatorStore && typeof annotatorStore.subscribe === 'function') {
+            this.unsubscribeAnnotatorStore = annotatorStore.subscribe(this.scheduleAttachPendingOcrSwap);
         }
     }
 
