@@ -319,6 +319,8 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             ${5}   | ${6}             | ${true}
             ${6}   | ${6}             | ${true}
             ${7}   | ${6}             | ${false}
+            ${120} | ${undefined}     | ${true}
+            ${121} | ${undefined}     | ${false}
             ${1}   | ${0}             | ${false}
         `(
             'should return $expected from canPreload() for $sheets sheets with preloadMaxSheets $preloadMaxSheets',

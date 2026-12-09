@@ -16,7 +16,7 @@ const DEFAULT_DEBOUNCE_MS = 100;
 const DEFAULT_MAX_DECODED_BYTES = 24 * 1024 * 1024;
 const DEFAULT_PRELOAD_CONCURRENCY = 1;
 // 6.4 minutes of video at 64 s per sheet
-const DEFAULT_PRELOAD_MAX_SHEETS = 28;
+const DEFAULT_PRELOAD_MAX_SHEETS = 120;
 // Absorbs float error so e.g. 0.3 / 0.1 lands on frame 3, not 2
 const EPSILON = 1e-6;
 const MANIFEST_ASSET = 'manifest.json';
