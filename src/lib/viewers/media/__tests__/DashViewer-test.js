@@ -2918,6 +2918,7 @@ describe('lib/viewers/media/DashViewer', () => {
                 isTimeBuffered: jest.fn(() => false),
                 isVisible: jest.fn(() => true),
                 showFrame: jest.fn(() => true),
+                showVideo: jest.fn(),
                 startScrub: jest.fn(),
             });
 
@@ -3068,7 +3069,7 @@ describe('lib/viewers/media/DashViewer', () => {
                 test('should seek during the drag when the target is buffered or has no frame', () => {
                     dash.seekPreview.isTimeBuffered.mockReturnValueOnce(true);
                     dash.handleScrub(30);
-                    expect(dash.seekPreview.hide).toHaveBeenCalledWith({ immediate: true });
+                    expect(dash.seekPreview.showVideo).toHaveBeenCalled();
 
                     dash.seekPreview.showFrame.mockReturnValueOnce(false);
                     dash.handleScrub(40);

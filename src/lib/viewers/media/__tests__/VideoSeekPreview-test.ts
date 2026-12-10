@@ -359,6 +359,17 @@ describe('lib/viewers/media/VideoSeekPreview', () => {
             expect(preview.isVisible()).toBe(false);
         });
 
+        test('should not cover buffered video with a sheet requested before the drag reached it', () => {
+            preview.startScrub();
+            preview.showFrame(700);
+            preview.showVideo();
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+
+            expect(preview.isVisible()).toBe(false);
+        });
+
         test('should stop waiting on a sheet once the drag draws another frame', () => {
             preview.startScrub();
             preview.showFrame(70);

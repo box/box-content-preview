@@ -1243,7 +1243,7 @@ class DashViewer extends VideoBaseViewer {
     // Seeks over buffered time; otherwise shows the filmstrip frame, falling back to seeking without one
     handleScrub(time) {
         if (this.seekPreview?.isTimeBuffered(time)) {
-            this.seekPreview.hide({ immediate: true });
+            this.seekPreview.showVideo();
         } else if (this.seekPreview?.showFrame(time)) {
             this.scrubTime = time;
             this.schedulePrefetchAt(time);

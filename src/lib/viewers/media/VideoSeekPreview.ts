@@ -233,6 +233,12 @@ export default class VideoSeekPreview {
         }
     }
 
+    // Uncovers buffered video under the drag, so a sheet still loading for an earlier position can't cover it again
+    showVideo(): void {
+        this.pendingSheetTime = undefined;
+        this.hide({ immediate: true });
+    }
+
     // Matches the overlay to the video's content box
     position(): void {
         const { clientHeight, clientLeft, clientTop, clientWidth, offsetLeft, offsetTop } = this.mediaEl;
