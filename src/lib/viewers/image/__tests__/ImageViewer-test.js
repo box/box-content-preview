@@ -140,6 +140,24 @@ describe('lib/viewers/image/ImageViewer', () => {
 
                 expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/fake-blob-url');
             });
+
+            test.each([90, 180, -90])('should not hold an image rotated %s degrees', angle => {
+                const revokeObjectURL = jest.spyOn(URL, 'revokeObjectURL');
+                image.currentRotationAngle = angle;
+
+                image.destroy();
+
+                expect(holdImage).not.toHaveBeenCalled();
+                expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/fake-blob-url');
+            });
+
+            test('should hold an image rotated a full turn', () => {
+                image.currentRotationAngle = -360;
+
+                image.destroy();
+
+                expect(holdImage).toHaveBeenCalled();
+            });
         });
     });
 
