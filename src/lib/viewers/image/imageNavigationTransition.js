@@ -92,10 +92,12 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
     if (held && held.hostEl === hostEl && !held.incoming && !held.isFading) {
         clearTimeout(held.timeout);
         held.fileId = fileId;
+        held.isRapid = true;
         const transition = held;
         transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
         return false;
     }
+    const isInterrupting = !!held && held.hostEl === hostEl && !!held.incoming;
     if (held) {
         finish(held);
     }
@@ -128,14 +130,90 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         fileId,
         hostEl,
         isFading: false,
+        isRapid: isInterrupting,
         outgoing: imageEl,
         overlay,
         timeout: 0,
+        viewer,
         viewerWidth: viewer.width,
     };
     transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
     held = transition;
     return true;
+}
+
+const isRapidHold = (transition, hostEl) =>
+    !!transition && transition.hostEl === hostEl && transition.isRapid && !transition.incoming && !transition.isFading;
+
+/**
+ * During rapid navigation, replaces the held image with the next file's thumbnail as soon as that
+ * file's image viewer starts loading, so each file shows while the user steps through. The swap is
+ * instant, and revealImage then dissolves the thumbnail into the loaded image without a slide.
+ * Does nothing unless the user navigated again before the previous image showed, or during a slide.
+ *
+ * @param {Object} options
+ * @param {string} options.fileId - ID of the file the thumbnail shows
+ * @param {Function} options.getDisplaySize - Longest side to show the thumbnail at, from its natural size
+ * @param {HTMLElement} options.hostEl - Element the preview container was set up in
+ * @param {string} options.url - Thumbnail URL, owned by the host
+ * @return {void}
+ */
+export function showThumbnail({ fileId, getDisplaySize, hostEl, url }) {
+    const transition = held;
+    if (!isRapidHold(transition, hostEl)) {
+        return;
+    }
+    const request = (transition.thumbnailRequest || 0) + 1;
+    transition.thumbnailRequest = request;
+
+    const thumbnail = new Image();
+    thumbnail.src = url;
+    thumbnail
+        .decode()
+        .catch(() => undefined)
+        .then(() => {
+            const { naturalHeight: height, naturalWidth: width } = thumbnail;
+            // A newer file, the loaded image, or the end of the hold may have taken over meanwhile.
+            if (
+                held !== transition ||
+                transition.thumbnailRequest !== request ||
+                !isRapidHold(transition, hostEl) ||
+                !width ||
+                !height
+            ) {
+                return;
+            }
+
+            const { viewer } = transition;
+            const scale = Math.min(
+                getDisplaySize({ height, width }) / Math.max(width, height),
+                viewer.width / width,
+                viewer.height / height,
+            );
+            const size = { height: height * scale, width: width * scale };
+            const box = {
+                ...size,
+                left: viewer.left + (viewer.width - size.width) / 2,
+                top: viewer.top + (viewer.height - size.height) / 2,
+            };
+
+            thumbnail.alt = '';
+            place(thumbnail, { ...size, left: 0, top: 0 });
+            Object.assign(thumbnail.style, {
+                opacity: '1',
+                transform: 'translateX(0px)',
+                transition: IMAGE_TRANSITION,
+            });
+            place(transition.overlay, box);
+            transition.outgoing.replaceWith(thumbnail);
+            if (transition.blobUrl) {
+                URL.revokeObjectURL(transition.blobUrl);
+            }
+
+            clearTimeout(transition.timeout);
+            Object.assign(transition, { blobUrl: null, box, fileId, outgoing: thumbnail });
+            transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
+        });
 }
 
 /**
@@ -172,7 +250,8 @@ export function revealImage({ collection, fileId, hostEl, imageEl, viewerEl }) {
     transition.revealedEl = viewerEl;
     viewerEl.style.opacity = '0';
 
-    const direction = prefersReducedMotion() ? 0 : getDirection(collection || [], transition.fileId, fileId);
+    const isStill = transition.isRapid || prefersReducedMotion();
+    const direction = isStill ? 0 : getDirection(collection || [], transition.fileId, fileId);
     const shift = direction * transition.viewerWidth * TRAVEL_RATIO;
     const { box: from, outgoing, overlay } = transition;
 

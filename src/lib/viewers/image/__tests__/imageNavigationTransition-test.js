@@ -1,4 +1,11 @@
-import { holdImage, MAX_HOLD_MS, MOTION_MS, releaseHeldImage, revealImage } from '../imageNavigationTransition';
+import {
+    holdImage,
+    MAX_HOLD_MS,
+    MOTION_MS,
+    releaseHeldImage,
+    revealImage,
+    showThumbnail,
+} from '../imageNavigationTransition';
 
 const VIEWER = { height: 800, left: 0, top: 0, width: 1000 };
 const IMAGE = { height: 600, left: 200, top: 100, width: 600 };
@@ -179,6 +186,17 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             expect(previous.imageEl.style).toMatchObject({ opacity: '0', transform: 'translateX(0px)' });
         });
 
+        test('should only dissolve after rapid navigation, even without a thumbnail', async () => {
+            const { previous } = hold('1');
+            holdImage({ fileId: '2', hostEl, ...createViewer({ src: 'blob:http://localhost/never-shown' }) });
+
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...createViewer({ rect: NEXT_IMAGE }) });
+            await flushDecode();
+
+            expect(previous.imageEl.style).toMatchObject({ opacity: '0', transform: 'translateX(0px)' });
+            expect(getOverlay().style.clipPath).toBe('inset(0px)');
+        });
+
         test('should not slide for a file outside the collection', async () => {
             const { previous } = hold('1');
 
@@ -219,6 +237,101 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             await flushDecode();
 
             expect(next.viewerEl.style.opacity).toBe('');
+        });
+    });
+
+    describe('showThumbnail()', () => {
+        const getDisplaySize = () => 600;
+
+        const holdRapidly = () => {
+            const { previous } = hold('1');
+            holdImage({ fileId: '2', hostEl, ...createViewer({ src: 'blob:http://localhost/never-shown' }) });
+            return previous;
+        };
+
+        const show = (fileId, url = `http://localhost/thumbnail-${fileId}`) =>
+            showThumbnail({ fileId, getDisplaySize, hostEl, url });
+
+        beforeEach(() => {
+            jest.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(320);
+            jest.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(160);
+        });
+
+        test('should leave the held image when the user did not navigate rapidly', async () => {
+            const { previous } = hold('1');
+
+            show('2');
+            await flushDecode();
+
+            expect(getOverlay().firstElementChild).toBe(previous.imageEl);
+        });
+
+        test('should show the next thumbnail at once when the previous image never showed', async () => {
+            const previous = holdRapidly();
+
+            show('3');
+            await flushDecode();
+
+            const thumbnail = getOverlay().firstElementChild;
+            expect(thumbnail.src).toBe('http://localhost/thumbnail-3');
+            expect(previous.imageEl.isConnected).toBe(false);
+            expect(getOverlay().style).toMatchObject({ height: '300px', left: '200px', top: '250px', width: '600px' });
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/image');
+        });
+
+        test('should show the next thumbnail when navigating during a slide', async () => {
+            hold('1');
+            const next = createViewer({ rect: NEXT_IMAGE, src: 'blob:http://localhost/next' });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
+            await flushDecode();
+            holdImage({ fileId: '2', hostEl, ...next });
+
+            show('3');
+            await flushDecode();
+
+            expect(getOverlay().firstElementChild.src).toBe('http://localhost/thumbnail-3');
+        });
+
+        test('should dissolve the thumbnail into its loaded image without a slide', async () => {
+            holdRapidly();
+            show('3');
+            await flushDecode();
+            const thumbnail = getOverlay().firstElementChild;
+
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...createViewer({ rect: NEXT_IMAGE }) });
+            await flushDecode();
+
+            expect(thumbnail.style).toMatchObject({ opacity: '0', transform: 'translateX(0px)' });
+        });
+
+        test('should show only the latest thumbnail', async () => {
+            holdRapidly();
+
+            show('3');
+            show('4');
+            await flushDecode();
+
+            expect(getOverlay().querySelectorAll('img')).toHaveLength(1);
+            expect(getOverlay().firstElementChild.src).toBe('http://localhost/thumbnail-4');
+        });
+
+        test('should not replace the image once the loaded image is revealing', async () => {
+            const previous = holdRapidly();
+
+            show('3');
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...createViewer({ rect: NEXT_IMAGE }) });
+            await flushDecode();
+
+            expect(getOverlay().firstElementChild).toBe(previous.imageEl);
+        });
+
+        test('should ignore another host element', async () => {
+            const previous = holdRapidly();
+
+            showThumbnail({ fileId: '3', getDisplaySize, hostEl: document.createElement('div'), url: 'x' });
+            await flushDecode();
+
+            expect(getOverlay().firstElementChild).toBe(previous.imageEl);
         });
     });
 

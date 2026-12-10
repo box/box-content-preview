@@ -4,7 +4,7 @@ import AnnotationControlsFSM, { AnnotationInput, AnnotationMode, AnnotationState
 import ImageBaseViewer from './ImageBaseViewer';
 import ImageControls from './ImageControls';
 import ImageControlsV2 from './ImageControlsV2';
-import { holdImage, revealImage } from './imageNavigationTransition';
+import { holdImage, revealImage, showThumbnail } from './imageNavigationTransition';
 import {
     ANNOTATOR_EVENT,
     BLUEPRINT_MIGRATION_CONTROLS_BAR,
@@ -155,6 +155,7 @@ class ImageViewer extends ImageBaseViewer {
         const template = representation.content.url_template;
 
         this.bindDOMListeners();
+        this.showNavigationThumbnail();
 
         const contentUrl = this.createContentUrlV2(template, viewer.ASSET);
         const state = representation.status?.state;
@@ -210,6 +211,25 @@ class ImageViewer extends ImageBaseViewer {
      */
     getNavigationTransitionHostEl() {
         return this.rootEl?.parentElement?.parentElement;
+    }
+
+    /**
+     * During rapid navigation, shows this file's host thumbnail in place of the held image while
+     * this viewer loads.
+     *
+     * @return {void}
+     */
+    showNavigationThumbnail() {
+        const hostPlaceholder = this.getViewerOption('placeholder');
+        if (!this.isNavigationTransitionEnabled() || !this.isHostPlaceholderForFile(hostPlaceholder)) {
+            return;
+        }
+        showThumbnail({
+            fileId: getProp(this.options, 'file.id'),
+            getDisplaySize: size => this.estimatePlaceholderDisplaySize(size),
+            hostEl: this.getNavigationTransitionHostEl(),
+            url: hostPlaceholder.url,
+        });
     }
 
     /**

@@ -13,7 +13,7 @@ import {
 } from '../../../constants';
 import { FIRST_RENDER_METRIC, LOAD_METRIC, VIEWER_EVENT } from '../../../events';
 import Timer from '../../../Timer';
-import { holdImage, revealImage } from '../imageNavigationTransition';
+import { holdImage, revealImage, showThumbnail } from '../imageNavigationTransition';
 
 jest.mock('../../controls/controls-root');
 jest.mock('../imageNavigationTransition');
@@ -196,6 +196,54 @@ describe('lib/viewers/image/ImageViewer', () => {
             image.options.features = {};
 
             expect(image.isNavigationTransitionEnabled()).toBe(false);
+        });
+    });
+
+    describe('showNavigationThumbnail()', () => {
+        beforeEach(() => {
+            image.options.features = { imageNavigationTransition: { enabled: true } };
+            image.options.viewers = { Image: { placeholder: { fileId: '1', url: 'blob:host' } } };
+            image.rootEl = { parentElement: { parentElement: containerEl } };
+        });
+
+        test('should hand the host thumbnail to the transition', () => {
+            jest.spyOn(image, 'estimatePlaceholderDisplaySize').mockReturnValue(640);
+
+            image.showNavigationThumbnail();
+
+            expect(showThumbnail).toHaveBeenCalledWith({
+                fileId: '1',
+                getDisplaySize: expect.any(Function),
+                hostEl: containerEl,
+                url: 'blob:host',
+            });
+            expect(showThumbnail.mock.calls[0][0].getDisplaySize({ height: 160, width: 320 })).toBe(640);
+            expect(image.estimatePlaceholderDisplaySize).toHaveBeenCalledWith({ height: 160, width: 320 });
+        });
+
+        test('should do nothing with the feature off', () => {
+            image.options.features = {};
+
+            image.showNavigationThumbnail();
+
+            expect(showThumbnail).not.toHaveBeenCalled();
+        });
+
+        test("should do nothing with another file's thumbnail", () => {
+            image.options.viewers = { Image: { placeholder: { fileId: '2', url: 'blob:host' } } };
+
+            image.showNavigationThumbnail();
+
+            expect(showThumbnail).not.toHaveBeenCalled();
+        });
+
+        test('should run when the viewer starts loading', () => {
+            jest.spyOn(image, 'showNavigationThumbnail');
+            jest.spyOn(image, 'getRepStatus').mockReturnValue({ getPromise: () => new Promise(() => {}) });
+
+            image.load();
+
+            expect(image.showNavigationThumbnail).toHaveBeenCalled();
         });
     });
 
