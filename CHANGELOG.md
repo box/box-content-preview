@@ -1,3 +1,8 @@
+## 3.161.0 (2026-12-10)
+
+* feat(image): slide between images on collection navigation (#2007) ([f3859d4](https://github.com/box/box-content-preview/commit/f3859d4)), closes [#2007](https://github.com/box/box-content-preview/issues/2007)
+* fix(doc): hold the ocr_pdf swap while an annotation popup is open (#2000) ([0f430ea](https://github.com/box/box-content-preview/commit/0f430ea)), closes [#2000](https://github.com/box/box-content-preview/issues/2000)
+
 ## 3.160.0 (2026-12-10)
 
 * feat(image): add imageNavigationTransition feature (#2008) ([15b907e](https://github.com/box/box-content-preview/commit/15b907e)), closes [#2008](https://github.com/box/box-content-preview/issues/2008)
