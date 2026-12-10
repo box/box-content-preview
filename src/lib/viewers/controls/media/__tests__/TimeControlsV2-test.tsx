@@ -47,6 +47,33 @@ describe('TimeControlsV2', () => {
             rerender(<TimeControlsV2 {...defaultProps} filmstripInterval={1} isBlueprintEnabled />);
             expect(screen.getByTestId('bp-FilmstripV2-time').querySelector('[data-typography]')).toBeInTheDocument();
         });
+
+        test('should show the filmstrip for filmstrip_v2 sheets without a legacy interval', () => {
+            const filmstripSheets = { getTile: jest.fn(), requestSheetAt: jest.fn() };
+            render(<TimeControlsV2 {...defaultProps} filmstripSheets={filmstripSheets} />);
+
+            expect(screen.getByTestId('bp-FilmstripV2')).toBeInTheDocument();
+        });
+
+        test('should not show the filmstrip without a legacy interval or sheets', () => {
+            render(<TimeControlsV2 {...defaultProps} />);
+
+            expect(screen.queryByTestId('bp-FilmstripV2')).not.toBeInTheDocument();
+        });
+    });
+
+    describe('scrubber size', () => {
+        test('should report the scrubber width when it renders and when it resizes', () => {
+            const onScrubberResize = jest.fn();
+            render(<TimeControlsV2 {...defaultProps} onScrubberResize={onScrubberResize} />);
+
+            expect(onScrubberResize).toHaveBeenLastCalledWith(600);
+
+            const [handleResize] = mockResizeObserver.mock.calls[mockResizeObserver.mock.calls.length - 1];
+            act(() => handleResize([{ contentRect: { width: 720 } }]));
+
+            expect(onScrubberResize).toHaveBeenLastCalledWith(720);
+        });
     });
 
     describe('scrub preview', () => {

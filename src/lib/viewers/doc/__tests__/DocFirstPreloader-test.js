@@ -1075,6 +1075,24 @@ describe('/lib/viewers/doc/DocFirstPreloader', () => {
 
             await expect(promise).rejects.toThrow('No valid EXIF data found');
         });
+
+        it('should reject if ExifReader.load throws inside the async onload callback', async () => {
+            global.ExifReader = {
+                load: jest.fn(() => {
+                    throw new Error('No Exif data');
+                }),
+            };
+
+            const mockFileReader = {
+                readAsArrayBuffer: jest.fn(() => setTimeout(() => mockFileReader.onload())),
+                onerror: null,
+                onload: null,
+                result: new ArrayBuffer(8),
+            };
+            global.FileReader = jest.fn(() => mockFileReader);
+
+            await expect(preloader.readEXIF(mockImageBlob, mockImageEl)).rejects.toThrow('Error reading EXIF data');
+        });
     });
 
     describe('getScaledDimensions()', () => {
@@ -1311,6 +1329,34 @@ describe('/lib/viewers/doc/DocFirstPreloader', () => {
             );
             expect(preloader.imageDimensions.width).toEqual(mockScaledDimensions.scaledWidth);
             expect(preloader.imageDimensions.height).toEqual(mockScaledDimensions.scaledHeight);
+            expect(mockImageEl.classList.contains('loaded')).toBe(true);
+        });
+
+        it('should fall back to natural dimensions when the image has no EXIF metadata', async () => {
+            preloader.readEXIF.mockRestore();
+            global.ExifReader = {
+                load: jest.fn(() => {
+                    throw new Error('No Exif data');
+                }),
+            };
+            const mockFileReader = {
+                readAsArrayBuffer: jest.fn(() => setTimeout(() => mockFileReader.onload())),
+                onerror: null,
+                onload: null,
+                result: new ArrayBuffer(8),
+            };
+            global.FileReader = jest.fn(() => mockFileReader);
+
+            await preloader.setPreloadImageDimensions(mockImageBlob, mockImageEl);
+
+            expect(preloader.getScaledDimensions).toHaveBeenCalledWith(
+                mockImageEl.naturalWidth,
+                mockImageEl.naturalHeight,
+            );
+            expect(preloader.imageDimensions).toEqual({
+                width: mockScaledDimensions.scaledWidth,
+                height: mockScaledDimensions.scaledHeight,
+            });
             expect(mockImageEl.classList.contains('loaded')).toBe(true);
         });
     });
