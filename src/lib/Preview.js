@@ -1353,7 +1353,10 @@ class Preview extends EventEmitter {
             this.isVideoFileByExtension() &&
             !this.hasTranscriptionRep(this.file);
         const needsFilmstripV2Rep =
-            this.isFilmstripV2Enabled() && this.isVideoFileByExtension() && !this.hasFilmstripV2Rep(this.file);
+            this.canUseDash() &&
+            this.isFilmstripV2Enabled() &&
+            this.isVideoFileByExtension() &&
+            !this.hasFilmstripV2Rep(this.file);
         // Captions are optional — do not treat a missing extracted_text rep like missing
         // dash/mp4. skipServerUpdate still skips this refresh; default reopen already
         // calls loadFromServer() because skipServerUpdate is false.
@@ -1526,7 +1529,8 @@ class Preview extends EventEmitter {
                 this.canUseDash() &&
                 this.isFilmstripV2Enabled() &&
                 this.isVideoFileByExtension() &&
-                !this.hasFilmstripV2Rep(cachedFile) &&
+                // The viewer keeps its own copy of the file, which a host's updateFileCache() doesn't reach
+                !this.hasFilmstripV2Rep(this.viewer?.options?.file || cachedFile) &&
                 this.hasFilmstripV2Rep(file);
 
             // Should load viewer for first time if:
@@ -1719,13 +1723,18 @@ class Preview extends EventEmitter {
 
     /**
      * Whether the V2 video player reads scrubber thumbnails from filmstrip_v2 instead of the legacy filmstrip.
+     * Matches DashViewer#isFilmstripV2Enabled, which also needs the React controls.
      *
      * @private
      * @return {boolean}
      */
     isFilmstripV2Enabled() {
-        const { features } = this.options;
-        return isFeatureEnabled(features, USE_FILMSTRIP_V2) && isFeatureEnabled(features, VIDEO_PLAYER_V2);
+        const { features, viewers } = this.options;
+        return (
+            isFeatureEnabled(features, USE_FILMSTRIP_V2) &&
+            isFeatureEnabled(features, VIDEO_PLAYER_V2) &&
+            !!getProp(viewers, 'Dash.useReactControls')
+        );
     }
 
     /**

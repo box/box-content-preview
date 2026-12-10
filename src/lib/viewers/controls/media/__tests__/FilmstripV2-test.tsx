@@ -277,5 +277,18 @@ describe('FilmstripV2', () => {
             expect(sheets.requestSheetAt).toHaveBeenNthCalledWith(1, 10);
             expect(sheets.requestSheetAt).toHaveBeenNthCalledWith(2, 70);
         });
+
+        test('should request the sheet again when its tile is evicted while shown', () => {
+            const sheets = getSheets(tile);
+            const { rerender } = render(<FilmstripV2 isShown sheets={sheets} time={83} />);
+            expect(sheets.requestSheetAt).toHaveBeenCalledTimes(1);
+
+            (sheets.getTile as jest.Mock).mockReturnValue(undefined);
+            rerender(<FilmstripV2 isShown sheets={sheets} time={83} />);
+
+            expect(sheets.requestSheetAt).toHaveBeenCalledTimes(2);
+            expect(sheets.requestSheetAt).toHaveBeenLastCalledWith(83);
+            expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
+        });
     });
 });
