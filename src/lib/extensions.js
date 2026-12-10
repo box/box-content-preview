@@ -68,6 +68,7 @@ export const DOCUMENT_EXTENSIONS = CODE_EXTENSIONS.concat(NON_CODE_EXTENSIONS)
         'doc',
         'docx',
         'dwg',
+        'dxf',
         'eml',
         'gdoc',
         'gsheet',

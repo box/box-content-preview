@@ -1,3 +1,24 @@
+## 3.160.0 (2026-12-10)
+
+* feat(image): add imageNavigationTransition feature (#2008) ([15b907e](https://github.com/box/box-content-preview/commit/15b907e)), closes [#2008](https://github.com/box/box-content-preview/issues/2008)
+* fix(doc): bump pdfjs-dist to 6.4.299-box.5 (#2004) ([cc40eba](https://github.com/box/box-content-preview/commit/cc40eba)), closes [#2004](https://github.com/box/box-content-preview/issues/2004)
+
+## 3.159.0 (2026-12-09)
+
+* feat(autocad): add dxf preview behind dxfPreview feature (#2006) ([a065603](https://github.com/box/box-content-preview/commit/a065603)), closes [#2006](https://github.com/box/box-content-preview/issues/2006)
+
+## 3.158.0 (2026-12-08)
+
+* fix(metrics): flag hidden and slept load times (#2002) ([02ff111](https://github.com/box/box-content-preview/commit/02ff111)), closes [#2002](https://github.com/box/box-content-preview/issues/2002)
+
+## 3.157.0 (2026-12-08)
+
+* feat(lib): specialised error message when preview blocked by watermark (#1986) ([6366112](https://github.com/box/box-content-preview/commit/6366112)), closes [#1986](https://github.com/box/box-content-preview/issues/1986)
+
+## 3.156.0 (2026-12-07)
+
+* feat(image): fetch the image rep in parallel with the 320 (#1999) ([e5547f7](https://github.com/box/box-content-preview/commit/e5547f7)), closes [#1999](https://github.com/box/box-content-preview/issues/1999)
+
 ## 3.155.0 (2026-12-04)
 
 * fix(image): skip the 320 when the host preloaded the image rep (#1996) ([349cdec](https://github.com/box/box-content-preview/commit/349cdec)), closes [#1996](https://github.com/box/box-content-preview/issues/1996)

@@ -3598,8 +3598,8 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     expect(stubs.handleDownloadError).not.toHaveBeenCalled();
                 });
 
-                test('should render .dwg files at the operations limit', async () => {
-                    docBase.options.file.extension = 'dwg';
+                test.each(['dwg', 'dxf'])('should render .%s files at the operations limit', async extension => {
+                    docBase.options.file.extension = extension;
 
                     const getPage = jest.fn().mockResolvedValue({
                         getOperatorList: jest.fn().mockResolvedValue({ fnArray: new Array(320000) }),
@@ -3619,31 +3619,34 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     expect(docBase.pdfViewer.setDocument).toHaveBeenCalledWith(mockDoc);
                 });
 
-                test('should show the too many operations error for .dwg files over the operations limit', async () => {
-                    docBase.options.file.extension = 'dwg';
+                test.each(['dwg', 'dxf'])(
+                    'should show the too many operations error for .%s files over the operations limit',
+                    async extension => {
+                        docBase.options.file.extension = extension;
 
-                    const mockDoc = {
-                        numPages: 1,
-                        getPage: jest.fn().mockResolvedValue({
-                            getOperatorList: jest.fn().mockResolvedValue({ fnArray: new Array(320001) }),
-                        }),
-                    };
-                    stubs.getDocument.mockReturnValue({
-                        destroy: jest.fn(),
-                        promise: Promise.resolve(mockDoc),
-                    });
-                    jest.spyOn(console, 'error').mockImplementation();
-                    stubs.load = jest.spyOn(docBase, 'load').mockImplementation();
-                    stubs.triggerError = jest.spyOn(docBase, 'triggerError').mockImplementation();
+                        const mockDoc = {
+                            numPages: 1,
+                            getPage: jest.fn().mockResolvedValue({
+                                getOperatorList: jest.fn().mockResolvedValue({ fnArray: new Array(320001) }),
+                            }),
+                        };
+                        stubs.getDocument.mockReturnValue({
+                            destroy: jest.fn(),
+                            promise: Promise.resolve(mockDoc),
+                        });
+                        jest.spyOn(console, 'error').mockImplementation();
+                        stubs.load = jest.spyOn(docBase, 'load').mockImplementation();
+                        stubs.triggerError = jest.spyOn(docBase, 'triggerError').mockImplementation();
 
-                    await docBase.initViewer('url');
+                        await docBase.initViewer('url');
 
-                    expect(stubs.triggerError).toHaveBeenCalledWith(
-                        expect.objectContaining({ code: 'error_viewer_too_many_operations' }),
-                    );
-                    expect(stubs.load).not.toHaveBeenCalled();
-                    expect(docBase.pdfViewer.setDocument).not.toHaveBeenCalledWith(mockDoc);
-                });
+                        expect(stubs.triggerError).toHaveBeenCalledWith(
+                            expect.objectContaining({ code: 'error_viewer_too_many_operations' }),
+                        );
+                        expect(stubs.load).not.toHaveBeenCalled();
+                        expect(docBase.pdfViewer.setDocument).not.toHaveBeenCalledWith(mockDoc);
+                    },
+                );
 
                 test.each([['doc'], ['docx'], ['ppt'], ['pptx'], ['xls'], ['pdf']])(
                     'should skip operations check for %s files',

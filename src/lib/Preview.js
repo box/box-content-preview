@@ -65,6 +65,7 @@ import {
     BLUEPRINT_MIGRATION_CONTROLS_BAR,
     BLUEPRINT_MIGRATION_MEDIA_CONTROLS,
     BLUEPRINT_MIGRATION_SUPPORTING_UI,
+    DXF_PREVIEW,
     FILE_OPTION_FILE_VERSION_ID,
     VIDEO_VIEWER_NAMES,
 } from './constants';
@@ -94,6 +95,9 @@ const KEYDOWN_EXCEPTIONS = ['INPUT', 'SELECT', 'TEXTAREA']; // Ignore keydown ev
 const LOG_RETRY_TIMEOUT_MS = 500; // retry interval for logging preview event
 const LOG_RETRY_COUNT = 3; // number of times to retry logging preview event
 const MS_IN_S = 1000; // ms in a sec
+// Longest believable load. Well past the 3m viewer load timeout plus a slow conversion, but far below the
+// hours or days a load "takes" when the device sleeps mid-load and the clock keeps running.
+const MAX_LOAD_TIME_MS = 10 * 60 * MS_IN_S;
 const SUPPORT_URL = 'https://support.box.com';
 
 // document.currentScript is this file only while it evaluates.
@@ -1431,6 +1435,22 @@ class Preview extends EventEmitter {
     }
 
     /**
+     * Throws error message depending on watermarking source
+     *
+     * @private
+     * @param {Object} file - File object
+     * @return {void}
+     */
+    throwPreviewBlockedByWatermarkError(file) {
+        if (file.watermark_info.is_watermark_inherited) {
+            throw new PreviewError(ERROR_CODE.UNSUPPORTED_FILE_TYPE, __('error_parent_watermarked'));
+        }
+        if (file.watermark_info.is_watermarked_by_access_policy) {
+            throw new PreviewError(ERROR_CODE.UNSUPPORTED_FILE_TYPE, __('error_policy_watermarked'));
+        }
+    }
+
+    /**
      * Loads the preview from server response.
      *
      * @private
@@ -1481,6 +1501,9 @@ class Preview extends EventEmitter {
             // account (HD video is paid). Instant Preview may have mounted a jpg-only viewer from
             // cache; throw error_account instead of waiting forever on an empty player.
             if (this.isVideoFileByExtension() && !this.hasPlayableVideoReps(file)) {
+                if (isFileWatermarked) {
+                   this.throwPreviewBlockedByWatermarkError(file); 
+                }
                 throw new PreviewError(ERROR_CODE.ACCOUNT, __('error_account'));
             }
 
@@ -1558,6 +1581,9 @@ class Preview extends EventEmitter {
 
         // Check if preview permissions exist
         if (!checkPermission(this.file, PERMISSION_PREVIEW)) {
+            if (this.file.watermark_info?.is_preview_blocked_by_watermark) {
+                this.throwPreviewBlockedByWatermarkError(this.file);
+            }
             throw new PreviewError(ERROR_CODE.PERMISSIONS_PREVIEW, __('error_permissions'));
         }
 
@@ -1567,9 +1593,11 @@ class Preview extends EventEmitter {
         // If no loader, then check to see if any of our viewers support this file type.
         // If they do, we know the account can't preview this file type. If they can't we know this file type is unsupported.
         if (!loader) {
-            const isFileTypeSupported = this.getViewers().find(viewer => {
-                return viewer.EXT.indexOf(this.file.extension) > -1;
-            });
+            const isFileTypeSupported =
+                !this.isExtensionGated(this.file.extension) &&
+                this.getViewers().find(viewer => {
+                    return viewer.EXT.indexOf(this.file.extension) > -1;
+                });
 
             let code;
             let message;
@@ -1750,9 +1778,15 @@ class Preview extends EventEmitter {
      * @return {void}
      */
     handleViewerMetrics(data) {
+        const firstRenderTime =
+            data.event === LOAD_METRIC.firstRenderTime &&
+            this.file?.id &&
+            Timer.get(Timer.createTag(this.file.id, FIRST_RENDER_METRIC));
+
         this.emitLogEvent(PREVIEW_METRIC, {
             event_name: data.event,
             value: data.data,
+            ...this.getTimingReliabilityTags([firstRenderTime]),
         });
     }
 
@@ -2090,6 +2124,7 @@ class Preview extends EventEmitter {
             [LOAD_METRIC.convertTime]: convertTime.elapsed || 0,
             [LOAD_METRIC.downloadResponseTime]: downloadTime.elapsed || 0,
             [LOAD_METRIC.contentLoadTime]: contentLoadTime.elapsed || 0,
+            ...this.getTimingReliabilityTags([infoTime, convertTime, downloadTime, contentLoadTime, previewLoadTime]),
             ...loadStateTags,
         });
 
@@ -2099,6 +2134,22 @@ class Preview extends EventEmitter {
         });
 
         Timer.reset([infoTag, convertTag, downloadTag, contentLoadTag, previewLoadTag]);
+    }
+
+    /**
+     * Flags timing metrics that cannot reflect what the user waited for: a timer that ran while the tab was
+     * hidden (throttled or frozen), or one longer than any real load (the device slept mid-load). The event is
+     * still emitted so consumers keep their load bookkeeping, but should leave the flagged timings out.
+     *
+     * @private
+     * @param {Object[]} times - Timer structures backing the metric
+     * @return {Object} { unreliable_timing: true } if any measured time is unreliable, otherwise empty
+     */
+    getTimingReliabilityTags(times) {
+        const isUnreliable = times.some(
+            time => time && time.elapsed !== undefined && (time.wasHidden || time.elapsed > MAX_LOAD_TIME_MS),
+        );
+        return isUnreliable ? { unreliable_timing: true } : {};
     }
 
     /**
@@ -2432,9 +2483,24 @@ class Preview extends EventEmitter {
      * @return {Object|null} Matching loader
      */
     getLoader(file) {
+        if (this.isExtensionGated(file?.extension)) {
+            return undefined;
+        }
+
         return this.loaders.find(loader =>
             loader.canLoad(file, Object.keys(this.disabledViewers), this.options.viewers),
         );
+    }
+
+    /**
+     * Whether previewing this extension is still behind a feature flag that is off.
+     *
+     * @private
+     * @param {string} [extension] - File extension
+     * @return {boolean} True if the extension must not be previewed
+     */
+    isExtensionGated(extension) {
+        return extension === 'dxf' && !isFeatureEnabled(this.options.features, DXF_PREVIEW);
     }
 
     /**
