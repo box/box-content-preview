@@ -457,6 +457,35 @@ describe('lib/viewers/BaseViewer', () => {
             expect(URL.createObjectURL).toBeCalledWith(mockBlob);
             expect(result).toBe(mockBlobUrl);
         });
+
+        test('should pass an abort signal to the request', async () => {
+            const { signal } = new AbortController();
+
+            jest.spyOn(base, 'appendAuthHeader').mockReturnValue({});
+            base.api = { get: jest.fn().mockResolvedValue(new Blob(['test'])) };
+            jest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:http://localhost/abc123');
+
+            await base.fetchContentAsBlobUrl('https://example.com/content', { signal });
+
+            expect(base.api.get).toBeCalledWith('https://example.com/content', { type: 'blob', headers: {}, signal });
+        });
+
+        test('should reject without creating a blob URL when the request is aborted', async () => {
+            const controller = new AbortController();
+
+            jest.spyOn(base, 'appendAuthHeader').mockReturnValue({});
+            base.api = new Api();
+            base.api.client = jest.fn(() => {
+                controller.abort();
+                return Promise.reject(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' }));
+            });
+            jest.spyOn(URL, 'createObjectURL');
+
+            await expect(
+                base.fetchContentAsBlobUrl('https://example.com/content', { signal: controller.signal }),
+            ).rejects.toMatchObject({ name: 'AbortError' });
+            expect(URL.createObjectURL).not.toBeCalled();
+        });
     });
 
     describe('addCommonListeners()', () => {

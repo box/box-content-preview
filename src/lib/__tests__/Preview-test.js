@@ -4291,6 +4291,40 @@ describe('lib/Preview', () => {
             expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
         });
 
+        test('should add the filmstrip_v2 hint and keep filmstrip when filmstrip v2 and video player v2 are enabled', () => {
+            stubs.canPlayDash.mockReturnValue(true);
+            isFeatureEnabled.mockImplementation(
+                (_, feature) => feature === 'useFilmstripV2.enabled' || feature === 'videoPlayerV2.enabled',
+            );
+            stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip][filmstrip_v2]';
+
+            preview.getRequestHeaders();
+            expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
+        });
+
+        test.each`
+            name                                      | enabledFeatures
+            ${'filmstrip v2 without video player v2'} | ${['useFilmstripV2.enabled']}
+            ${'video player v2 without filmstrip v2'} | ${['videoPlayerV2.enabled']}
+        `('should not add the filmstrip_v2 hint with $name', ({ enabledFeatures }) => {
+            stubs.canPlayDash.mockReturnValue(true);
+            isFeatureEnabled.mockImplementation((_, feature) => enabledFeatures.includes(feature));
+            stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip]';
+
+            preview.getRequestHeaders();
+            expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
+        });
+
+        test('should not add the filmstrip_v2 hint without dash', () => {
+            isFeatureEnabled.mockImplementation(
+                (_, feature) => feature === 'useFilmstripV2.enabled' || feature === 'videoPlayerV2.enabled',
+            );
+            stubs.headers['X-Rep-Hints'] += '[mp4]';
+
+            preview.getRequestHeaders();
+            expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
+        });
+
         test('should add extracted_text hint when ai transcription for video subtitles is enabled', () => {
             stubs.canPlayDash.mockReturnValue(true);
             isFeatureEnabled.mockImplementation((_, feature) => feature === 'aiTranscriptionForVideoSubtitles');

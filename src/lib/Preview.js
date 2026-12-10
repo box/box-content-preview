@@ -58,6 +58,7 @@ import {
     X_REP_HINT_IMAGE,
     X_REP_HINT_VIDEO_DASH,
     X_REP_HINT_VIDEO_DASH_EXTRACTED_TEXT,
+    X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2,
     X_REP_HINT_VIDEO_MP4,
     X_REP_HINT_WAVEFORM,
     AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES,
@@ -69,6 +70,8 @@ import {
     DXF_PREVIEW,
     FILE_OPTION_FILE_VERSION_ID,
     IMAGE_VIEWER_NAME,
+    USE_FILMSTRIP_V2,
+    VIDEO_PLAYER_V2,
     VIDEO_VIEWER_NAMES,
 } from './constants';
 import {
@@ -2261,6 +2264,15 @@ class Preview extends EventEmitter {
     getRequestHeaders(token) {
         const isDash = this.canUseDash();
         let videoHint = isDash ? X_REP_HINT_VIDEO_DASH : X_REP_HINT_VIDEO_MP4;
+
+        // Only the V2 player can show filmstrip_v2. The legacy filmstrip stays until the scrubber reads v2.
+        if (
+            isDash &&
+            isFeatureEnabled(this.options.features, USE_FILMSTRIP_V2) &&
+            isFeatureEnabled(this.options.features, VIDEO_PLAYER_V2)
+        ) {
+            videoHint += X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2;
+        }
 
         if (isDash && isFeatureEnabled(this.options.features, AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES)) {
             videoHint += X_REP_HINT_VIDEO_DASH_EXTRACTED_TEXT;
