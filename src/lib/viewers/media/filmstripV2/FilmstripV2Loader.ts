@@ -171,6 +171,10 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
      * @return the manifest, or undefined if filmstrip_v2 can't be used; unavailableReason says why
      */
     load(): Promise<FilmstripV2Manifest | undefined> {
+        if (this.isDestroyed) {
+            return Promise.resolve(undefined);
+        }
+
         this.loadPromise = this.loadPromise ?? this.loadManifest();
         return this.loadPromise;
     }
@@ -358,6 +362,9 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
                 const sheet = { bytes: naturalWidth * naturalHeight * BYTES_PER_PIXEL, image, url };
                 this.sheets.set(sheetNumber, sheet);
                 this.decodedBytes += sheet.bytes;
+                // Another sheet's onSheetReady can evict this one before loadSheet settles, and must be able to
+                // request it again
+                this.pendingSheets.delete(sheetNumber);
                 this.evictSheets();
                 this.onSheetReady?.(sheetNumber);
 
@@ -392,6 +399,10 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
      * @return the blob URL of a downloaded sheet, or undefined if the download failed
      */
     fetchSheet(sheetNumber: number, { isPreload = false }: { isPreload?: boolean } = {}): Promise<string | undefined> {
+        if (this.isDestroyed) {
+            return Promise.resolve(undefined);
+        }
+
         const blobUrl = this.blobUrls.get(sheetNumber);
         if (blobUrl) {
             return Promise.resolve(blobUrl);

@@ -27,14 +27,15 @@ describe('lib/viewers/media/filmstripV2/manifest', () => {
         });
 
         test.each`
-            field               | value
-            ${'version'}        | ${1}
-            ${'columns'}        | ${0}
-            ${'interval'}       | ${-1}
-            ${'sheet_duration'} | ${'64'}
-            ${'sheets'}         | ${undefined}
-            ${'sheets'}         | ${2.5}
-            ${'rows'}           | ${7.5}
+            field                 | value
+            ${'version'}          | ${1}
+            ${'columns'}          | ${0}
+            ${'interval'}         | ${-1}
+            ${'sheet_duration'}   | ${'64'}
+            ${'sheets'}           | ${undefined}
+            ${'sheets'}           | ${2.5}
+            ${'rows'}             | ${7.5}
+            ${'frames_per_sheet'} | ${65}
         `('should reject $field of $value', ({ field, value }) => {
             expect(validateManifest({ ...MANIFEST, [field]: value })).toBeUndefined();
         });

@@ -35,12 +35,16 @@ export function validateManifest(raw: unknown): FilmstripV2Manifest | undefined 
         return undefined;
     }
 
+    const gridFrames = (manifest.columns as number) * (manifest.rows as number);
     const result = {
         ...(manifest as FilmstripV2Manifest),
-        frames_per_sheet: isPositiveInteger(manifest.frames_per_sheet)
-            ? manifest.frames_per_sheet
-            : (manifest.columns as number) * (manifest.rows as number),
+        frames_per_sheet: isPositiveInteger(manifest.frames_per_sheet) ? manifest.frames_per_sheet : gridFrames,
     };
+
+    // More frames than the grid holds would put tiles below the bottom row
+    if (result.frames_per_sheet > gridFrames) {
+        return undefined;
+    }
 
     // A last sheet with no frames on it would give the end of the video a tile off the sheet
     return getFramesOnSheet(result, result.sheets) > 0 ? result : undefined;

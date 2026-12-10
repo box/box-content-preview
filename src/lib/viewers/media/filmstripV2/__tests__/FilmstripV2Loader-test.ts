@@ -153,6 +153,15 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             expect(onMetric).not.toHaveBeenCalled();
             expect(fetchJson).not.toHaveBeenCalled();
         });
+
+        test('should not return the manifest again after destroy', async () => {
+            const { loader } = createLoader();
+            await loader.load();
+
+            loader.destroy();
+
+            await expect(loader.load()).resolves.toBeUndefined();
+        });
     });
 
     describe('sheets', () => {
@@ -283,6 +292,25 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             expect(loadImage).toHaveBeenCalledTimes(2);
             expect(loader.decodedBytes).toBe(2 * SHEET_BYTES);
             expect(Array.from(loader.sheets.keys())).toEqual([1, 2]);
+        });
+
+        test('should decode a sheet again when another sheet evicts it before its load settles', async () => {
+            const loadImage = jest.fn(() => Promise.resolve(createImage()));
+            const onSheetReady = jest.fn();
+            const { loader } = createLoader({ loadImage, maxDecodedBytes: SHEET_BYTES, onSheetReady });
+            onSheetReady.mockImplementation(sheet => {
+                if (sheet === 2) {
+                    loader.requestSheetAt(0, { immediate: true });
+                }
+            });
+            await loader.load();
+
+            loader.loadSheet(1);
+            loader.loadSheet(2);
+            await flush();
+
+            expect(loadImage).toHaveBeenCalledTimes(3);
+            expect(loader.getTile(0)).toBeDefined();
         });
 
         test('should keep the newest sheet decoded even when it alone is over budget', async () => {
@@ -732,6 +760,18 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             expect(revokeObjectURL).toHaveBeenCalledWith('blob:2');
             expect(onSheetReady).toHaveBeenCalledTimes(1);
             expect(loader.sheets.size).toBe(0);
+        });
+
+        test('should not start a sheet download after destroy', async () => {
+            const createUrl = jest.fn((asset: string) => `https://dl.box.com/filmstrip_v2/${asset}`);
+            const { fetchBlobUrl, loader } = createLoader({ createUrl });
+            await loader.load();
+
+            loader.destroy();
+
+            await expect(loader.loadSheet(1)).resolves.toBeUndefined();
+            expect(createUrl).toHaveBeenCalledTimes(1);
+            expect(fetchBlobUrl).not.toHaveBeenCalled();
         });
     });
 });
