@@ -401,6 +401,49 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             expect(loader.preloadConcurrency).toBe(1);
         });
 
+        test('should move the preload to the hovered area', async () => {
+            const downloads: { resolve: (url: string) => void; url: string }[] = [];
+            const fetchBlobUrl = jest.fn((url: string) => {
+                const download = deferred<string>();
+                downloads.push({ resolve: download.resolve, url });
+                return download.promise;
+            });
+            const { loader } = createLoader({ fetchBlobUrl, fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            await loader.load();
+
+            loader.startPreload(0);
+            loader.requestSheetAt(299);
+            downloads[0].resolve('blob:1');
+            await flush();
+
+            expect(sheetOf(downloads[1].url)).toBe(5);
+
+            downloads[1].resolve('blob:5');
+            await flush();
+
+            expect(sheetOf(downloads[2].url)).toBe(4);
+        });
+
+        test('should sort from the playhead again when the preload resumes after a hover', async () => {
+            const downloads: { resolve: (url: string) => void; url: string }[] = [];
+            const fetchBlobUrl = jest.fn((url: string) => {
+                const download = deferred<string>();
+                downloads.push({ resolve: download.resolve, url });
+                return download.promise;
+            });
+            const { loader } = createLoader({ fetchBlobUrl, fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            await loader.load();
+
+            loader.startPreload(0);
+            loader.requestSheetAt(299);
+            loader.pausePreload();
+            downloads[0].resolve('blob:1');
+            await flush();
+            loader.startPreload(0);
+
+            expect(sheetOf(downloads[1].url)).toBe(2);
+        });
+
         test('should stop starting downloads when paused and resume from the new time', async () => {
             const downloads: { resolve: (url: string) => void; url: string }[] = [];
             const fetchBlobUrl = jest.fn((url: string) => {
@@ -469,6 +512,25 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
 
             loader.startPreload(0);
             expect(fetchBlobUrl).toHaveBeenCalledTimes(3);
+        });
+    });
+
+    describe('hover metric', () => {
+        test('should report the first hover once, and not playhead or seek requests', async () => {
+            const onMetric = jest.fn();
+            const { loader } = createLoader({ onMetric });
+            await loader.load();
+
+            loader.requestSheetAt(0, { immediate: true });
+            expect(onMetric).not.toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.hovered, expect.anything());
+
+            loader.requestSheetAt(10);
+            loader.requestSheetAt(100);
+
+            const hovers = onMetric.mock.calls.filter(([event]) => event === FILMSTRIP_V2_METRIC.hovered);
+            expect(hovers).toEqual([
+                [FILMSTRIP_V2_METRIC.hovered, { duration: MANIFEST.duration, is_preload_done: false, sheets: 3 }],
+            ]);
         });
     });
 

@@ -1171,6 +1171,21 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(stubs.renderUI).toBeCalled();
         });
 
+        test('should record the scrubber size with the manifest', async () => {
+            const scrubber = document.createElement('div');
+            scrubber.className = 'bp-TimeControlsV2-scrubber';
+            Object.defineProperty(scrubber, 'clientWidth', { value: 800 });
+            dash.containerEl.appendChild(scrubber);
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.emitMetric).toBeCalledWith(
+                'filmstrip_v2_manifest_loaded',
+                expect.objectContaining({ device_pixel_ratio: window.devicePixelRatio, scrubber_width: 800 }),
+            );
+        });
+
         test('should only start loading once', () => {
             dash.loadFilmStrip();
             dash.loadFilmStrip();

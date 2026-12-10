@@ -52,6 +52,8 @@ const FILMSTRIP_V2_PRELOAD_BUFFER_S = 10;
 // Preload this many sheets at once when the measured bandwidth is FILMSTRIP_V2_FAST_BANDWIDTH_RATIO times the video's
 const FILMSTRIP_V2_FAST_PRELOAD_CONCURRENCY = 2;
 const FILMSTRIP_V2_FAST_BANDWIDTH_RATIO = 4;
+// Metrics that record the scrubber size, to judge how many frames per second a scrubber can show
+const FILMSTRIP_V2_SIZED_METRICS = [FILMSTRIP_V2_METRIC.hovered, FILMSTRIP_V2_METRIC.manifestLoaded];
 const FILMSTRIP_V2_PRELOAD_EVENTS = ['progress', 'seeked', 'seeking', 'timeupdate', 'waiting'];
 
 class DashViewer extends VideoBaseViewer {
@@ -1129,7 +1131,11 @@ class DashViewer extends VideoBaseViewer {
             fetchBlobUrl: (url, signal) => this.fetchContentAsBlobUrl(url, { signal }),
             fetchJson: (url, signal) => this.api.get(url, { headers: this.appendAuthHeader(), signal, type: 'json' }),
             maxDecodedBytes,
-            onMetric: (event, data) => this.emitMetric(event, data),
+            onMetric: (event, data) =>
+                this.emitMetric(
+                    event,
+                    FILMSTRIP_V2_SIZED_METRICS.includes(event) ? { ...data, ...this.getScrubberSize() } : data,
+                ),
             onSheetReady: () => {
                 this.seekPreview?.handleSheetReady();
                 this.updateFilmstripV2Preload();
@@ -1222,6 +1228,17 @@ class DashViewer extends VideoBaseViewer {
         } else {
             loader.pausePreload();
         }
+    }
+
+    /**
+     * @private
+     * @return {Object} the scrubber width in CSS pixels, if rendered, and the screen's pixel density
+     */
+    getScrubberSize() {
+        return {
+            device_pixel_ratio: window.devicePixelRatio,
+            scrubber_width: this.containerEl?.querySelector('.bp-TimeControlsV2-scrubber')?.clientWidth,
+        };
     }
 
     /**

@@ -1,6 +1,7 @@
 export const FILMSTRIP_V2_REP = 'filmstrip_v2';
 
 export const FILMSTRIP_V2_METRIC = {
+    hovered: 'filmstrip_v2_hovered',
     manifestLoaded: 'filmstrip_v2_manifest_loaded',
     preloadDone: 'filmstrip_v2_preload_done',
     sheetFailed: 'filmstrip_v2_sheet_failed',
@@ -186,6 +187,8 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
     fetchJson: Options['fetchJson'];
 
+    hasHovered = false;
+
     isDestroyed = false;
 
     isPreloadDone = false;
@@ -209,6 +212,9 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
     preloadConcurrency = DEFAULT_PRELOAD_CONCURRENCY;
 
     preloadMaxSheets: number;
+
+    /** The sheet the preload queue is sorted around */
+    preloadFocusSheet?: number;
 
     preloadQueue: number[] = [];
 
@@ -345,10 +351,11 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
             return;
         }
 
-        const startSheet = getSheetForTime(this.manifest, time);
-        this.preloadQueue = Array.from({ length: this.manifest.sheets }, (_, index) => index + 1)
-            .filter(sheet => !this.blobUrls.has(sheet))
-            .sort((a, b) => Math.abs(a - startSheet) - Math.abs(b - startSheet) || a - b);
+        this.preloadQueue = Array.from({ length: this.manifest.sheets }, (_, index) => index + 1).filter(
+            sheet => !this.blobUrls.has(sheet),
+        );
+        this.preloadFocusSheet = undefined;
+        this.sortPreloadAround(getSheetForTime(this.manifest, time));
         this.preloadStartTime = this.preloadStartTime ?? performance.now();
         this.isPreloading = true;
         this.pumpPreload();
@@ -370,6 +377,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
     /**
      * Starts loading the sheet for a time. A sheet that isn't downloaded yet waits until requests have stayed on
      * it for debounceMs, so a pointer sweeping the scrubber only downloads the sheets it stops on.
+     * Requests that aren't immediate come from hovering, so they also move the preload to the hovered area.
      */
     requestSheetAt(time: number, { immediate = false }: { immediate?: boolean } = {}): void {
         if (!this.manifest || this.isDestroyed) {
@@ -377,6 +385,11 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         }
 
         const sheet = getSheetForTime(this.manifest, time);
+        if (!immediate) {
+            this.reportHover();
+            this.sortPreloadAround(sheet);
+        }
+
         if (this.sheets.has(sheet) || this.pendingSheets.has(sheet)) {
             return;
         }
@@ -550,6 +563,28 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
             duration_ms: Math.round(performance.now() - (this.preloadStartTime ?? performance.now())),
             sheets: this.blobUrls.size,
         });
+    }
+
+    reportHover(): void {
+        if (this.hasHovered || !this.manifest) {
+            return;
+        }
+
+        this.hasHovered = true;
+        this.onMetric?.(FILMSTRIP_V2_METRIC.hovered, {
+            duration: this.manifest.duration,
+            is_preload_done: this.isPreloadDone,
+            sheets: this.manifest.sheets,
+        });
+    }
+
+    sortPreloadAround(sheet: number): void {
+        if (sheet === this.preloadFocusSheet) {
+            return;
+        }
+
+        this.preloadFocusSheet = sheet;
+        this.preloadQueue.sort((a, b) => Math.abs(a - sheet) - Math.abs(b - sheet) || a - b);
     }
 
     setUnavailable(reason: FilmstripV2UnavailableReason): undefined {
