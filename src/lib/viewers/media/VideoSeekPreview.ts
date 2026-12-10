@@ -14,6 +14,8 @@ const FILMSTRIP_FRAME_HEIGHT = 90;
 const HIDE_FALLBACK_MS = 100;
 // Brief delay before covering the video on a seek so disk-cached chunks resolve without flashing
 const SHOW_DELAY_MS = 80;
+// Browsers may round currentTime, so a seek this close to the drawn frame landed on it
+const SAME_FRAME_S = 0.01;
 
 export type Options = {
     /** Full-resolution frame at a time, if one is available; the filmstrip is used otherwise */
@@ -285,6 +287,10 @@ export default class VideoSeekPreview {
         return isTimeBuffered(this.mediaEl.buffered, time);
     }
 
+    isFrameAt(time: number): boolean {
+        return this.frameTime !== undefined && Math.abs(this.frameTime - time) <= SAME_FRAME_S;
+    }
+
     cancelPendingDim(): void {
         if (this.dimFrameId !== undefined) {
             cancelAnimationFrame(this.dimFrameId);
@@ -319,11 +325,14 @@ export default class VideoSeekPreview {
         this.el.classList.remove(CLASS_SEEK_PREVIEW_DIMMED);
     }
 
-    // 'seeked' means the frame is decoded, not necessarily painted, so wait for the next presented frame
+    /**
+     * 'seeked' means the frame is decoded, not necessarily painted, so wait for the next presented frame. Mid-drag,
+     * only a seek that landed on the drawn frame replaces it, e.g. one that started before the frame's sheet loaded.
+     */
     handleSeeked = (): void => {
         this.cancelPending();
 
-        if (!this.isVisible() || this.isScrubbing) {
+        if (!this.isVisible() || (this.isScrubbing && !this.isFrameAt(this.mediaEl.currentTime))) {
             return;
         }
 

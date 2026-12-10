@@ -302,6 +302,36 @@ describe('lib/viewers/media/VideoSeekPreview', () => {
 
             expect(preview.isVisible()).toBe(false);
         });
+
+        test('should hide mid-drag once a seek started before the sheet loaded lands on its frame', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            expect(preview.showFrame(70)).toBe(false);
+            mediaEl.currentTime = 70;
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+            expect(preview.isVisible()).toBe(true);
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should stay visible mid-drag when a seek lands away from the drawn frame', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            mediaEl.currentTime = 30;
+            tile = sheetTile;
+            preview.showFrame(70);
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+            jest.advanceTimersByTime(250);
+
+            expect(preview.isVisible()).toBe(true);
+        });
     });
 
     test('destroy() should remove the overlay and stop listening to the video', () => {
