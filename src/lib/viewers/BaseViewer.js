@@ -529,11 +529,17 @@ class BaseViewer extends EventEmitter {
      *
      * @protected
      * @param {string} url - Content URL (without access_token in query params)
-     * @return {Promise<string>} Promise resolving to a blob URL
+     * @param {Object} [options]
+     * @param {AbortSignal} [options.signal] - Cancels the request
+     * @return {Promise<string>} Promise resolving to a blob URL, or rejecting if the request was aborted
      */
-    fetchContentAsBlobUrl(url) {
+    fetchContentAsBlobUrl(url, { signal } = {}) {
         const headers = this.appendAuthHeader();
-        return this.api.get(url, { type: 'blob', headers }).then(data => {
+        return this.api.get(url, { type: 'blob', headers, signal }).then(data => {
+            // Api resolves a request that got no response, such as an aborted one, with nothing
+            if (signal?.aborted) {
+                throw new DOMException('The request was aborted', 'AbortError');
+            }
             const blob = data instanceof Blob ? data : new Blob([data]);
             return URL.createObjectURL(blob);
         });

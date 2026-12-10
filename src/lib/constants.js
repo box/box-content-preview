@@ -108,6 +108,7 @@ export const X_REP_HINT_DOC_THUMBNAIL = '[jpg?dimensions=1024x1024&paged=false]'
 export const X_REP_HINT_IMAGE = '[jpg?dimensions=2048x2048,png?dimensions=2048x2048]';
 export const X_REP_HINT_VIDEO_DASH = '[dash,mp4][filmstrip]';
 export const X_REP_HINT_VIDEO_DASH_EXTRACTED_TEXT = '[extracted_text]';
+export const X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2 = '[filmstrip_v2]';
 export const X_REP_HINT_VIDEO_MP4 = '[mp4]';
 export const X_REP_HINT_WAVEFORM = '[waveform]';
 
@@ -116,6 +117,8 @@ export const AUDIO_PLAYER_V2 = 'audioPlayerV2.enabled';
 export const AUDIO_PLAYER_V2_RESIN_FEATURE = 'audioPlayerV2';
 export const DXF_PREVIEW = 'dxfPreview.enabled';
 export const IMAGE_NAVIGATION_TRANSITION = 'imageNavigationTransition.enabled';
+export const USE_FILMSTRIP_V2 = 'useFilmstripV2.enabled';
+export const VIDEO_PLAYER_V2 = 'videoPlayerV2.enabled';
 
 // One per wave of the Blueprint migration. Each is reported as its own metric dimension so a
 // dashboard can compare a wave's timings with its flag on against the same wave with it off.
