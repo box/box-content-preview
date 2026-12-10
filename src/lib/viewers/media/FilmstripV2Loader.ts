@@ -1,3 +1,5 @@
+import { isPositiveFinite } from './waveform/validateWaveformPayload';
+
 export const FILMSTRIP_V2_REP = 'filmstrip_v2';
 
 export const FILMSTRIP_V2_METRIC = {
@@ -86,9 +88,6 @@ export function isConstrainedConnection(
     return !!connection && (!!connection.saveData || SLOW_CONNECTION_TYPES.includes(connection.effectiveType ?? ''));
 }
 
-const isPositive = (value: unknown): value is number =>
-    typeof value === 'number' && Number.isFinite(value) && value > 0;
-
 const isPositiveInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 
 /** Frames on a 1-based sheet. The last sheet stops where the video does. */
@@ -109,7 +108,11 @@ export function validateManifest(raw: unknown): FilmstripV2Manifest | undefined 
     const counts = [manifest.columns, manifest.frame_height, manifest.rows, manifest.sheets];
     const durations = [manifest.duration, manifest.interval, manifest.sheet_duration];
 
-    if (manifest.version !== MANIFEST_VERSION || !counts.every(isPositiveInteger) || !durations.every(isPositive)) {
+    if (
+        manifest.version !== MANIFEST_VERSION ||
+        !counts.every(isPositiveInteger) ||
+        !durations.every(isPositiveFinite)
+    ) {
         return undefined;
     }
 
