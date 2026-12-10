@@ -1,3 +1,8 @@
+## 3.160.0 (2026-12-10)
+
+* feat(image): add imageNavigationTransition feature (#2008) ([15b907e](https://github.com/box/box-content-preview/commit/15b907e)), closes [#2008](https://github.com/box/box-content-preview/issues/2008)
+* fix(doc): bump pdfjs-dist to 6.4.299-box.5 (#2004) ([cc40eba](https://github.com/box/box-content-preview/commit/cc40eba)), closes [#2004](https://github.com/box/box-content-preview/issues/2004)
+
 ## 3.159.0 (2026-12-09)
 
 * feat(autocad): add dxf preview behind dxfPreview feature (#2006) ([a065603](https://github.com/box/box-content-preview/commit/a065603)), closes [#2006](https://github.com/box/box-content-preview/issues/2006)
