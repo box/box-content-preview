@@ -144,19 +144,17 @@ export default class VideoSeekPreview {
     }
 
     /**
-     * Redraws the visible frame, or shows the frame for a seek that was waiting on this sheet if the
-     * target still isn't buffered.
+     * Shows the frame for a seek or drag that was waiting on this sheet if the target still isn't buffered,
+     * replacing any older frame still on screen. Otherwise redraws the visible frame.
      */
     handleSheetReady(): void {
-        if (this.isVisible()) {
-            this.redraw();
-            return;
-        }
-
         const time = this.pendingSheetTime;
         if (time !== undefined && (this.isScrubbing || this.mediaEl.seeking) && !this.isTimeBuffered(time)) {
             this.showFrame(time);
+            return;
         }
+
+        this.redraw();
     }
 
     isVisible(): boolean {
@@ -176,6 +174,7 @@ export default class VideoSeekPreview {
             return false;
         }
         this.frameTime = time;
+        this.pendingSheetTime = undefined;
 
         this.position();
         this.el.classList.remove(CLASS_SEEK_PREVIEW_IMMEDIATE);
@@ -287,8 +286,10 @@ export default class VideoSeekPreview {
         return isTimeBuffered(this.mediaEl.buffered, time);
     }
 
-    isFrameAt(time: number): boolean {
-        return this.frameTime !== undefined && Math.abs(this.frameTime - time) <= SAME_FRAME_S;
+    // The target is the frame drawn, or the newer time still waiting on its sheet
+    isTargetAt(time: number): boolean {
+        const target = this.pendingSheetTime ?? this.frameTime;
+        return target !== undefined && Math.abs(target - time) <= SAME_FRAME_S;
     }
 
     cancelPendingDim(): void {
@@ -327,12 +328,13 @@ export default class VideoSeekPreview {
 
     /**
      * 'seeked' means the frame is decoded, not necessarily painted, so wait for the next presented frame. Mid-drag,
-     * only a seek that landed on the drawn frame replaces it, e.g. one that started before the frame's sheet loaded.
+     * only a seek that landed on the drag's target replaces the preview, e.g. one that started because the
+     * target's sheet wasn't loaded.
      */
     handleSeeked = (): void => {
         this.cancelPending();
 
-        if (!this.isVisible() || (this.isScrubbing && !this.isFrameAt(this.mediaEl.currentTime))) {
+        if (!this.isVisible() || (this.isScrubbing && !this.isTargetAt(this.mediaEl.currentTime))) {
             return;
         }
 
@@ -372,7 +374,6 @@ export default class VideoSeekPreview {
             return false;
         }
 
-        this.pendingSheetTime = undefined;
         return this.drawToCanvases(tile.image, tile.x, tile.y, tile.width, tile.height);
     }
 

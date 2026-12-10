@@ -319,6 +319,58 @@ describe('lib/viewers/media/VideoSeekPreview', () => {
             expect(preview.isVisible()).toBe(false);
         });
 
+        test('should replace an older frame mid-drag with the one waiting on the sheet, then hide when its seek lands', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            tile = sheetTile;
+            preview.showFrame(30);
+            tile = undefined;
+            expect(preview.showFrame(70)).toBe(false);
+            expect(preview.isVisible()).toBe(true);
+            mediaEl.currentTime = 70;
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+            expect(sheets.getTile).toHaveBeenLastCalledWith(70);
+            expect(preview.frameTime).toBe(70);
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should hide an older frame mid-drag when the seek lands before the awaited sheet loads', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            tile = sheetTile;
+            preview.showFrame(30);
+            tile = undefined;
+            preview.showFrame(70);
+            mediaEl.currentTime = 70;
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+            expect(preview.isVisible()).toBe(false);
+
+            setBuffered([[65, 75]]);
+            tile = sheetTile;
+            preview.handleSheetReady();
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should stop waiting on a sheet once the drag draws another frame', () => {
+            preview.startScrub();
+            preview.showFrame(70);
+
+            tile = sheetTile;
+            preview.showFrame(30);
+            preview.handleSheetReady();
+
+            expect(preview.frameTime).toBe(30);
+            expect(sheets.getTile).not.toHaveBeenLastCalledWith(70);
+        });
+
         test('should stay visible mid-drag when a seek lands away from the drawn frame', () => {
             setMediaProp('paused', true);
             preview.startScrub();
