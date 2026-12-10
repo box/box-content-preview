@@ -6,6 +6,7 @@ import DashViewer from '../DashViewer';
 import PrefetchedFrameVideo from '../PrefetchedFrameVideo';
 import { clearPrefetchedSegments, prefetchSegmentsAt } from '../DashSegmentPrefetcher';
 import VideoBaseViewer from '../VideoBaseViewer';
+import VideoSeekPreview from '../VideoSeekPreview';
 import BaseViewer from '../../BaseViewer';
 import PreviewError from '../../../PreviewError';
 import Timer from '../../../Timer';
@@ -1264,6 +1265,48 @@ describe('lib/viewers/media/DashViewer', () => {
 
             expect(dash.filmstripV2Loader.sheets.has(1)).toBe(true);
             expect(stubs.renderUI).toBeCalledTimes(2);
+        });
+
+        test('should create the seek preview from the sheets once the manifest loads', async () => {
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+
+            dash.loadFilmStrip();
+            expect(dash.seekPreview).toBeUndefined();
+            await flushPromises();
+
+            expect(dash.seekPreview.sheets).toBe(dash.filmstripV2Loader);
+            expect(dash.seekPreview.imageEl).toBeUndefined();
+            expect(dash.mediaEl.nextElementSibling).toBe(dash.seekPreview.el);
+        });
+
+        test('should hand an active drag to the seek preview', async () => {
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+            dash.isScrubbing = true;
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.seekPreview.isScrubbing).toBe(true);
+        });
+
+        test('should tell the seek preview when a sheet is ready', async () => {
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+            const handleSheetReady = jest.spyOn(VideoSeekPreview.prototype, 'handleSheetReady');
+            stubs.fetchBlobUrl.mockResolvedValue('blob:1');
+
+            dash.loadFilmStrip();
+            dash.filmstripV2Loader.loadImage = () => Promise.resolve({ naturalHeight: 720, naturalWidth: 1280 });
+            await flushPromises();
+
+            expect(handleSheetReady).toBeCalledTimes(1);
+        });
+
+        test('should not create the seek preview when the feature is off', async () => {
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+            expect(dash.seekPreview).toBeUndefined();
         });
 
         test('should record the scrubber width and pixel ratio on the manifest and hover metrics', async () => {

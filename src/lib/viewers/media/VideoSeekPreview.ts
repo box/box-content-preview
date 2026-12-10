@@ -1,5 +1,6 @@
 import { CLASS_IS_VISIBLE } from '../../constants';
 import { isTimeBuffered } from '../controls/media/utils';
+import type { FilmstripSheetSource } from './filmstripV2';
 
 const CLASS_SEEK_PREVIEW = 'bp-media-seek-preview';
 const CLASS_SEEK_PREVIEW_DIMMED = 'bp-is-dimmed';
@@ -77,6 +78,12 @@ export default class VideoSeekPreview {
 
     onShow?: () => void;
 
+    /** Seek target whose filmstrip_v2 sheet is still downloading */
+    pendingSheetTime?: number;
+
+    /** filmstrip_v2 sheets, drawn from instead of the legacy sprite when set */
+    sheets?: FilmstripSheetSource;
+
     /** Delay before an unbuffered seek shows the preview */
     showTimeoutId?: number;
 
@@ -128,6 +135,26 @@ export default class VideoSeekPreview {
         this.imageEl = new Image();
         this.imageEl.addEventListener('load', this.handleImageLoad);
         this.imageEl.src = url;
+    }
+
+    setFilmstripSheets(sheets: FilmstripSheetSource): void {
+        this.sheets = sheets;
+    }
+
+    /**
+     * Redraws the visible frame, or shows the frame for a seek that was waiting on this sheet if the
+     * target still isn't buffered.
+     */
+    handleSheetReady(): void {
+        if (this.isVisible()) {
+            this.redraw();
+            return;
+        }
+
+        const time = this.pendingSheetTime;
+        if (time !== undefined && (this.isScrubbing || this.mediaEl.seeking) && !this.isTimeBuffered(time)) {
+            this.showFrame(time);
+        }
     }
 
     isVisible(): boolean {
@@ -232,6 +259,7 @@ export default class VideoSeekPreview {
         const time = this.mediaEl.currentTime;
 
         this.cancelPending();
+        this.pendingSheetTime = undefined;
 
         if (this.isTimeBuffered(time)) {
             this.hide({ immediate: true });
@@ -318,7 +346,25 @@ export default class VideoSeekPreview {
             return this.drawToCanvases(frame, 0, 0, frame.width, frame.height);
         }
 
+        if (this.sheets) {
+            return this.drawSheetFrame(this.sheets, time);
+        }
+
         return this.drawFilmstripFrame(time);
+    }
+
+    // Requests an uncached sheet right away; handleSheetReady shows it if the seek is still waiting
+    drawSheetFrame(sheets: FilmstripSheetSource, time: number): boolean {
+        const tile = sheets.getTile(time);
+
+        if (!tile) {
+            this.pendingSheetTime = time;
+            sheets.requestSheetAt(time, { immediate: true });
+            return false;
+        }
+
+        this.pendingSheetTime = undefined;
+        return this.drawToCanvases(tile.image, tile.x, tile.y, tile.width, tile.height);
     }
 
     // Uses the same sprite layout as FilmstripV2

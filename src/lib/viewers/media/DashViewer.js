@@ -1131,7 +1131,10 @@ class DashViewer extends VideoBaseViewer {
                     event,
                     FILMSTRIP_V2_SIZED_METRICS.includes(event) ? { ...data, ...this.getScrubberSize() } : data,
                 ),
-            onSheetReady: () => this.renderUI(),
+            onSheetReady: () => {
+                this.seekPreview?.handleSheetReady();
+                this.renderUI();
+            },
             repReady: this.filmstripStatus.getPromise(),
         });
         this.filmstripV2Loader = loader;
@@ -1144,6 +1147,7 @@ class DashViewer extends VideoBaseViewer {
                 }
 
                 loader.requestSheetAt(this.mediaEl.currentTime, { immediate: true });
+                this.initSeekPreview();
                 this.renderUI();
             })
             .catch(err => {
@@ -1192,7 +1196,11 @@ class DashViewer extends VideoBaseViewer {
             onHide: () => this.handleSeekPreviewHide(),
             onShow: () => this.handleSeekPreviewShow(),
         });
-        this.seekPreview.setFilmstrip(filmstripUrl, filmstripInterval);
+        if (this.filmstripV2Loader) {
+            this.seekPreview.setFilmstripSheets(this.filmstripV2Loader);
+        } else {
+            this.seekPreview.setFilmstrip(filmstripUrl, filmstripInterval);
+        }
 
         // The filmstrip can finish loading mid-drag, after handleScrubStart() ran without a preview
         if (this.isScrubbing) {
