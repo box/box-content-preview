@@ -68,6 +68,7 @@ import {
     BLUEPRINT_MIGRATION_SUPPORTING_UI,
     DXF_PREVIEW,
     FILE_OPTION_FILE_VERSION_ID,
+    IMAGE_VIEWER_NAME,
     VIDEO_VIEWER_NAMES,
 } from './constants';
 import {
@@ -1625,7 +1626,7 @@ class Preview extends EventEmitter {
         const representation = loader.determineRepresentation(this.file, viewer);
 
         // An image held from the previous file only hands off to the image viewer.
-        if (viewer.NAME !== 'Image') {
+        if (viewer.NAME !== IMAGE_VIEWER_NAME) {
             releaseHeldImage();
         }
 
