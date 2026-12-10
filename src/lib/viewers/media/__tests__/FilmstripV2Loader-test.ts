@@ -84,6 +84,8 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             ${'interval'}       | ${-1}
             ${'sheet_duration'} | ${'64'}
             ${'sheets'}         | ${undefined}
+            ${'sheets'}         | ${2.5}
+            ${'rows'}           | ${7.5}
         `('should reject $field of $value', ({ field, value }) => {
             expect(validateManifest({ ...MANIFEST, [field]: value })).toBeUndefined();
         });
@@ -208,6 +210,20 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             repReady.resolve();
 
             await expect(load).resolves.toBeUndefined();
+            expect(fetchJson).not.toHaveBeenCalled();
+        });
+
+        test('should settle without a conversion error when destroyed while the rep never settles', async () => {
+            const onMetric = jest.fn();
+            const fetchJson = jest.fn(() => Promise.resolve(MANIFEST));
+            const { loader } = createLoader({ fetchJson, onMetric, repReady: new Promise(() => {}) });
+
+            const load = loader.load();
+            loader.destroy();
+
+            await expect(load).resolves.toBeUndefined();
+            expect(loader.unavailableReason).toBeUndefined();
+            expect(onMetric).not.toHaveBeenCalled();
             expect(fetchJson).not.toHaveBeenCalled();
         });
     });
@@ -377,6 +393,58 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             expect(fetchBlobUrl).toHaveBeenCalledTimes(2);
             expect(loader.getTile(0)).toBeDefined();
         });
+
+        test('should drop a sheet too small for its tiles so it downloads again', async () => {
+            const onMetric = jest.fn();
+            const shortImage = { naturalHeight: 2 * 90, naturalWidth: SHEET_WIDTH } as unknown as HTMLImageElement;
+            const onSheetReady = jest.fn();
+            const { fetchBlobUrl, loader } = createLoader({
+                loadImage: jest.fn().mockResolvedValueOnce(shortImage).mockResolvedValue(createImage()),
+                onMetric,
+                onSheetReady,
+            });
+            await loader.load();
+
+            loader.requestSheetAt(20, { immediate: true });
+            await flush();
+
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { reason: 'size', sheet: 1 });
+            expect(onSheetReady).not.toHaveBeenCalled();
+            expect(loader.hasSheetAt(20)).toBe(false);
+
+            loader.requestSheetAt(20, { immediate: true });
+            await flush();
+
+            expect(fetchBlobUrl).toHaveBeenCalledTimes(2);
+            expect(loader.getTile(20)).toBeDefined();
+        });
+
+        test('should accept a last sheet with only the rows its frames need', async () => {
+            const lastSheet = { naturalHeight: 3 * 90, naturalWidth: SHEET_WIDTH } as unknown as HTMLImageElement;
+            const { loader } = createLoader({ loadImage: jest.fn(() => Promise.resolve(lastSheet)) });
+            await loader.load();
+
+            loader.requestSheetAt(150, { immediate: true });
+            await flush();
+
+            expect(loader.getTile(150)).toMatchObject({ x: 6 * 160, y: 2 * 90 });
+        });
+
+        test('should not fetch a hovered sheet when the hover metric destroys the loader', async () => {
+            jest.useFakeTimers();
+            const { fetchBlobUrl, loader } = createLoader();
+            loader.onMetric = event => {
+                if (event === FILMSTRIP_V2_METRIC.hovered) {
+                    loader.destroy();
+                }
+            };
+            await loader.load();
+
+            loader.requestSheetAt(70);
+            jest.advanceTimersByTime(100);
+
+            expect(fetchBlobUrl).not.toHaveBeenCalled();
+        });
     });
 
     describe('preload', () => {
@@ -395,6 +463,16 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
                 });
             });
             return { fetchBlobUrl, state };
+        };
+
+        const trackPreloadDone = () => {
+            const done = deferred<void>();
+            const onMetric = jest.fn((event: string) => {
+                if (event === FILMSTRIP_V2_METRIC.preloadDone) {
+                    done.resolve();
+                }
+            });
+            return { onMetric, preloadDone: done.promise };
         };
 
         test.each`
@@ -421,7 +499,7 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
         );
 
         test('should download every sheet nearest the time first, one at a time, without decoding', async () => {
-            const onMetric = jest.fn();
+            const { onMetric, preloadDone } = trackPreloadDone();
             const loadImage = jest.fn(() => Promise.resolve(createImage()));
             const { fetchBlobUrl, state } = createTrackedFetch();
             const { loader } = createLoader({
@@ -433,7 +511,7 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             await loader.load();
 
             loader.startPreload(130);
-            await wait(30);
+            await preloadDone;
 
             expect(fetchBlobUrl.mock.calls.map(([url]) => sheetOf(url))).toEqual([3, 2, 4, 1, 5]);
             expect(state.maxInFlight).toBe(1);
@@ -451,16 +529,18 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
         });
 
         test('should download preloadConcurrency sheets at once', async () => {
+            const { onMetric, preloadDone } = trackPreloadDone();
             const { fetchBlobUrl, state } = createTrackedFetch();
             const { loader } = createLoader({
                 fetchBlobUrl,
                 fetchJson: () => Promise.resolve(FIVE_SHEETS),
+                onMetric,
                 preloadConcurrency: 2,
             });
             await loader.load();
 
             loader.startPreload(0);
-            await wait(30);
+            await preloadDone;
 
             expect(fetchBlobUrl).toHaveBeenCalledTimes(5);
             expect(state.maxInFlight).toBe(2);
@@ -576,12 +656,13 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
         });
 
         test('should share a download already started for the playhead', async () => {
-            const { fetchBlobUrl, loader } = createLoader({ fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            const { onMetric, preloadDone } = trackPreloadDone();
+            const { fetchBlobUrl, loader } = createLoader({ fetchJson: () => Promise.resolve(FIVE_SHEETS), onMetric });
             await loader.load();
 
             loader.requestSheetAt(0, { immediate: true });
             loader.startPreload(0);
-            await wait(30);
+            await preloadDone;
 
             expect(fetchBlobUrl).toHaveBeenCalledTimes(5);
             expect(fetchBlobUrl.mock.calls.map(([url]) => sheetOf(url))).toEqual([1, 2, 3, 4, 5]);
@@ -601,7 +682,7 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
         });
 
         test('should finish past a sheet that fails and leave it for on-demand requests', async () => {
-            const onMetric = jest.fn();
+            const { onMetric, preloadDone } = trackPreloadDone();
             const fetchBlobUrl = jest.fn((url: string) =>
                 url.endsWith('2.webp') ? Promise.reject(new Error('500')) : Promise.resolve(`blob:${url}`),
             );
@@ -609,7 +690,7 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             await loader.load();
 
             loader.startPreload(0);
-            await wait(10);
+            await preloadDone;
 
             expect(loader.isPreloadDone).toBe(true);
             expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { preload: true, sheet: 2 });
@@ -620,6 +701,34 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
 
             loader.startPreload(0);
             expect(fetchBlobUrl).toHaveBeenCalledTimes(3);
+        });
+
+        test('should free the slot of a sheet whose download throws before it starts', async () => {
+            const { onMetric, preloadDone } = trackPreloadDone();
+            let hasThrown = false;
+            const createUrl = (asset: string) => {
+                if (asset === '1.webp' && !hasThrown) {
+                    hasThrown = true;
+                    throw new Error('url');
+                }
+                return `https://dl.box.com/filmstrip_v2/${asset}`;
+            };
+            const { fetchBlobUrl, loader } = createLoader({ createUrl, onMetric });
+            await loader.load();
+
+            loader.startPreload(0);
+            await preloadDone;
+
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { preload: true, sheet: 1 });
+            expect(fetchBlobUrl.mock.calls.map(([url]) => url)).toEqual([
+                'https://dl.box.com/filmstrip_v2/2.webp',
+                'https://dl.box.com/filmstrip_v2/3.webp',
+            ]);
+
+            loader.requestSheetAt(0, { immediate: true });
+            await flush();
+
+            expect(loader.getTile(0)).toBeDefined();
         });
     });
 

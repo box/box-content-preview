@@ -89,29 +89,24 @@ export function isConstrainedConnection(
 const isPositive = (value: unknown): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value > 0;
 
+const isPositiveInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
+
 export function validateManifest(raw: unknown): FilmstripV2Manifest | undefined {
     if (!raw || typeof raw !== 'object') {
         return undefined;
     }
 
     const manifest = raw as Partial<FilmstripV2Manifest>;
-    const fields = [
-        manifest.columns,
-        manifest.duration,
-        manifest.frame_height,
-        manifest.interval,
-        manifest.rows,
-        manifest.sheet_duration,
-        manifest.sheets,
-    ];
+    const counts = [manifest.columns, manifest.frame_height, manifest.rows, manifest.sheets];
+    const durations = [manifest.duration, manifest.interval, manifest.sheet_duration];
 
-    if (manifest.version !== MANIFEST_VERSION || !fields.every(isPositive)) {
+    if (manifest.version !== MANIFEST_VERSION || !counts.every(isPositiveInteger) || !durations.every(isPositive)) {
         return undefined;
     }
 
     return {
         ...(manifest as FilmstripV2Manifest),
-        frames_per_sheet: isPositive(manifest.frames_per_sheet)
+        frames_per_sheet: isPositiveInteger(manifest.frames_per_sheet)
             ? manifest.frames_per_sheet
             : (manifest.columns as number) * (manifest.rows as number),
     };
@@ -126,21 +121,34 @@ export function getSheetForTime(manifest: FilmstripV2Manifest, time: number): nu
     return Math.min(Math.max(sheet, 1), manifest.sheets);
 }
 
+/** Frames on a 1-based sheet. The last sheet stops where the video does. */
+function getFramesOnSheet(manifest: FilmstripV2Manifest, sheet: number): number {
+    const sheetStart = (sheet - 1) * manifest.sheet_duration;
+    return Math.min(
+        manifest.frames_per_sheet,
+        Math.floor((manifest.duration - sheetStart) / manifest.interval + EPSILON) + 1,
+    );
+}
+
+/** Whether a sheet image is big enough to hold every tile the manifest places on it */
+export function isSheetComplete(manifest: FilmstripV2Manifest, sheet: number, width: number, height: number): boolean {
+    const rows = Math.ceil(getFramesOnSheet(manifest, sheet) / manifest.columns);
+    return width >= manifest.columns && height >= rows * manifest.frame_height;
+}
+
 /** Tile position on its sheet, following the onboarding spec's lookup formula */
 export function getTileRect(
     manifest: FilmstripV2Manifest,
     time: number,
     sheetWidth: number,
 ): { height: number; sheet: number; width: number; x: number; y: number } {
-    const { columns, duration, frame_height: height, frames_per_sheet: framesPerSheet, interval } = manifest;
+    const { columns, frame_height: height, interval } = manifest;
     const sheet = getSheetForTime(manifest, time);
     const sheetStart = (sheet - 1) * manifest.sheet_duration;
-    // The last sheet stops where the video does
-    const framesOnSheet = Math.min(framesPerSheet, Math.floor((duration - sheetStart) / interval + EPSILON) + 1);
     // A time just short of a sheet boundary rounds to the next sheet, which would make its index -1
     const index = Math.min(
         Math.max(0, Math.floor((clampTime(manifest, time) - sheetStart) / interval + EPSILON)),
-        framesOnSheet - 1,
+        getFramesOnSheet(manifest, sheet) - 1,
     );
     const width = Math.floor(sheetWidth / columns);
 
@@ -159,6 +167,16 @@ function decodeImage(url: string): Promise<HTMLImageElement> {
         image.onload = () => resolve(image);
         image.onerror = () => reject(new Error('Filmstrip sheet failed to decode'));
         image.src = url;
+    });
+}
+
+function whenAborted(signal: AbortSignal): Promise<void> {
+    return new Promise(resolve => {
+        if (signal.aborted) {
+            resolve();
+            return;
+        }
+        signal.addEventListener('abort', () => resolve(), { once: true });
     });
 }
 
@@ -288,7 +306,8 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
     async loadManifest(): Promise<FilmstripV2Manifest | undefined> {
         try {
-            await this.repReady;
+            // The rep status poller can stop without settling repReady, so destroy() has to end the wait
+            await Promise.race([this.repReady, whenAborted(this.abortController.signal)]);
         } catch {
             return this.isDestroyed ? undefined : this.setUnavailable('conversion_error');
         }
@@ -410,6 +429,10 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         const sheet = getSheetForTime(this.manifest, time);
         if (!immediate) {
             this.reportHover();
+            // The hover metric's handler can destroy the loader
+            if (this.isDestroyed) {
+                return;
+            }
             this.sortPreloadAround(sheet);
             // The hover moved off the sheet it was waiting on
             if (this.debouncedSheet !== undefined && this.debouncedSheet !== sheet) {
@@ -456,7 +479,12 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
                     return undefined;
                 }
 
-                const sheet = { bytes: image.naturalWidth * image.naturalHeight * BYTES_PER_PIXEL, image, url };
+                const { naturalHeight, naturalWidth } = image;
+                if (this.manifest && !isSheetComplete(this.manifest, sheetNumber, naturalWidth, naturalHeight)) {
+                    return this.discardSheet(sheetNumber, url, 'size');
+                }
+
+                const sheet = { bytes: naturalWidth * naturalHeight * BYTES_PER_PIXEL, image, url };
                 this.sheets.set(sheetNumber, sheet);
                 this.decodedBytes += sheet.bytes;
                 this.evictSheets();
@@ -464,18 +492,20 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
                 return sheet;
             },
-            () => {
-                // Drops the download so a later request fetches the sheet again
-                if (this.blobUrls.get(sheetNumber) === url) {
-                    this.blobUrls.delete(sheetNumber);
-                    URL.revokeObjectURL(url);
-                }
-                if (!this.isDestroyed) {
-                    this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { reason: 'decode', sheet: sheetNumber });
-                }
-                return undefined;
-            },
+            () => this.discardSheet(sheetNumber, url, 'decode'),
         );
+    }
+
+    // Drops the download of a sheet that can't be shown, so a later request fetches it again
+    discardSheet(sheetNumber: number, url: string, reason: 'decode' | 'size'): undefined {
+        if (this.blobUrls.get(sheetNumber) === url) {
+            this.blobUrls.delete(sheetNumber);
+            URL.revokeObjectURL(url);
+        }
+        if (!this.isDestroyed) {
+            this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { reason, sheet: sheetNumber });
+        }
+        return undefined;
     }
 
     // Releases decoded sheets past the budget, keeping their downloads. Always keeps the newest one.
@@ -502,7 +532,10 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         }
 
         const startTime = performance.now();
-        const promise = this.fetchBlobUrl(this.getSheetUrl(sheetNumber), this.abortController.signal)
+        // Started inside the promise so a URL or fetch that throws fails like a rejected download
+        const promise = new Promise<string>(resolve => {
+            resolve(this.fetchBlobUrl(this.getSheetUrl(sheetNumber), this.abortController.signal));
+        })
             .then(url => {
                 if (this.isDestroyed) {
                     URL.revokeObjectURL(url);
