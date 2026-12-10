@@ -140,14 +140,6 @@ describe('lib/viewers/image/ImageViewer', () => {
 
                 expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/fake-blob-url');
             });
-
-            test('should not hold the image during version comparison', () => {
-                image.options.isComparing = true;
-
-                image.destroy();
-
-                expect(holdImage).not.toHaveBeenCalled();
-            });
         });
     });
 
@@ -1897,13 +1889,12 @@ describe('lib/viewers/image/ImageViewer', () => {
         });
 
         test.each`
-            isEnabled | isComparing | expectedCalls
-            ${true}   | ${false}    | ${1}
-            ${true}   | ${true}     | ${0}
-            ${false}  | ${false}    | ${0}
+            isEnabled | expectedCalls
+            ${true}   | ${1}
+            ${false}  | ${0}
         `(
-            'should reveal the image on load $expectedCalls times when the transition is $isEnabled and comparing is $isComparing',
-            ({ isEnabled, isComparing, expectedCalls }) => {
+            'should reveal the image on load $expectedCalls times when the transition is $isEnabled',
+            ({ isEnabled, expectedCalls }) => {
                 jest.spyOn(image, 'hidePreviewMask').mockImplementation();
                 jest.spyOn(image, 'featureEnabled').mockImplementation(
                     feature => isEnabled && feature === 'imageNavigationTransition.enabled',
@@ -1912,7 +1903,7 @@ describe('lib/viewers/image/ImageViewer', () => {
                     .spyOn(Object.getPrototypeOf(ImageViewer.prototype), 'finishLoading')
                     .mockImplementation();
                 image.options.collection = ['1', '2'];
-                image.options.isComparing = isComparing;
+                image.rootEl = { parentElement: { parentElement: containerEl } };
 
                 image.finishLoading();
                 image.emit(VIEWER_EVENT.load);
@@ -1923,6 +1914,7 @@ describe('lib/viewers/image/ImageViewer', () => {
                     expect(revealImage).toHaveBeenCalledWith({
                         collection: ['1', '2'],
                         fileId: '1',
+                        hostEl: containerEl,
                         imageEl: image.imageEl,
                         viewerEl: image.wrapperEl,
                     });

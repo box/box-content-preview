@@ -97,8 +97,7 @@ class ImageViewer extends ImageBaseViewer {
             this.isNavigationTransitionEnabled() &&
             holdImage({
                 fileId: getProp(this.options, 'file.id'),
-                // The element .bp-container was set up in, which the next Preview reuses.
-                hostEl: this.rootEl?.parentElement?.parentElement,
+                hostEl: this.getNavigationTransitionHostEl(),
                 imageEl: this.imageEl,
                 viewerEl: this.wrapperEl,
             });
@@ -201,6 +200,15 @@ class ImageViewer extends ImageBaseViewer {
      */
     isNavigationTransitionEnabled() {
         return this.featureEnabled(IMAGE_NAVIGATION_TRANSITION);
+    }
+
+    /**
+     * The element .bp-container was set up in, which the next Preview in the same pane reuses.
+     *
+     * @return {HTMLElement|undefined}
+     */
+    getNavigationTransitionHostEl() {
+        return this.rootEl?.parentElement?.parentElement;
     }
 
     /**
@@ -629,6 +637,7 @@ class ImageViewer extends ImageBaseViewer {
                 revealImage({
                     collection: this.options.collection,
                     fileId: getProp(this.options, 'file.id'),
+                    hostEl: this.getNavigationTransitionHostEl(),
                     imageEl: this.imageEl,
                     viewerEl: this.wrapperEl,
                 }),

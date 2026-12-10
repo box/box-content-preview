@@ -101,6 +101,16 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             expect(hostEl.querySelectorAll('.bp-image-navigation-transition')).toHaveLength(1);
             expect(previous.imageEl.parentElement).toBe(getOverlay());
         });
+
+        test('should replace an image held in another host element', () => {
+            const { previous } = hold('1');
+            const otherHostEl = document.createElement('div');
+            document.body.appendChild(otherHostEl);
+
+            expect(holdImage({ fileId: '2', hostEl: otherHostEl, ...createViewer() })).toBe(true);
+            expect(previous.imageEl.isConnected).toBe(false);
+            expect(otherHostEl.querySelector('.bp-image-navigation-transition')).not.toBeNull();
+        });
     });
 
     describe('revealImage()', () => {
@@ -112,7 +122,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             const { previous } = hold('1');
             const next = createViewer({ rect: NEXT_IMAGE, src: 'blob:http://localhost/next' });
 
-            revealImage({ collection: ['0', ...COLLECTION], fileId: nextFileId, ...next });
+            revealImage({ collection: ['0', ...COLLECTION], fileId: nextFileId, hostEl, ...next });
             await flushDecode();
 
             const overlay = getOverlay();
@@ -129,7 +139,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
         test('should hand off to the viewer once the slide ends', async () => {
             hold('1');
             const next = createViewer({ rect: NEXT_IMAGE, src: 'blob:http://localhost/next' });
-            revealImage({ collection: COLLECTION, fileId: '2', ...next });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
             await flushDecode();
 
             jest.advanceTimersByTime(MOTION_MS);
@@ -144,7 +154,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             window.matchMedia.mockReturnValue({ matches: true });
             const { previous } = hold('1');
 
-            revealImage({ collection: COLLECTION, fileId: '2', ...createViewer({ rect: NEXT_IMAGE }) });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...createViewer({ rect: NEXT_IMAGE }) });
             await flushDecode();
 
             expect(previous.imageEl.style).toMatchObject({ opacity: '0', transform: 'translateX(0px)' });
@@ -153,7 +163,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
         test('should not slide for a file outside the collection', async () => {
             const { previous } = hold('1');
 
-            revealImage({ collection: COLLECTION, fileId: '9', ...createViewer({ rect: NEXT_IMAGE }) });
+            revealImage({ collection: COLLECTION, fileId: '9', hostEl, ...createViewer({ rect: NEXT_IMAGE }) });
             await flushDecode();
 
             expect(previous.imageEl.style.transform).toBe('translateX(0px)');
@@ -162,11 +172,23 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
         test('should do nothing when no image is held', async () => {
             const next = createViewer({ rect: NEXT_IMAGE });
 
-            revealImage({ collection: COLLECTION, fileId: '2', ...next });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
             await flushDecode();
 
             expect(getOverlay()).toBeNull();
             expect(next.viewerEl.style.opacity).toBe('');
+        });
+
+        test('should not slide in from an image held in another host element', async () => {
+            const { previous } = hold('1');
+            const next = createViewer({ rect: NEXT_IMAGE });
+
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl: document.createElement('div'), ...next });
+            await flushDecode();
+
+            expect(next.viewerEl.style.opacity).toBe('');
+            expect(previous.imageEl.style.transform).toBe('translateX(0px)');
+            expect(getOverlay().childElementCount).toBe(1);
         });
 
         test('should not take over once the held image is fading out alone', async () => {
@@ -174,7 +196,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             jest.advanceTimersByTime(MAX_HOLD_MS);
             const next = createViewer({ rect: NEXT_IMAGE });
 
-            revealImage({ collection: COLLECTION, fileId: '2', ...next });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
             await flushDecode();
 
             expect(next.viewerEl.style.opacity).toBe('');

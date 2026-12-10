@@ -88,7 +88,7 @@ const fadeAlone = transition => {
  */
 export function holdImage({ fileId, hostEl, imageEl, viewerEl }) {
     // During rapid navigation the next viewer may not have shown its image yet: keep the one on screen.
-    if (held && !held.incoming && !held.isFading) {
+    if (held && held.hostEl === hostEl && !held.incoming && !held.isFading) {
         clearTimeout(held.timeout);
         held.fileId = fileId;
         const transition = held;
@@ -125,6 +125,7 @@ export function holdImage({ fileId, hostEl, imageEl, viewerEl }) {
         blobUrl: imageEl.src.startsWith('blob:') ? imageEl.src : null,
         box,
         fileId,
+        hostEl,
         isFading: false,
         outgoing: imageEl,
         overlay,
@@ -138,18 +139,20 @@ export function holdImage({ fileId, hostEl, imageEl, viewerEl }) {
 
 /**
  * Slides the held image out and a loaded image viewer's image in, while the overlay reshapes from
- * one image's box to the other's. Does nothing when no image is held.
+ * one image's box to the other's. Does nothing when no image is held in `hostEl`, so a preview never
+ * slides in from another preview's image, as in version comparison.
  *
  * @param {Object} options
  * @param {string[]} options.collection - File IDs the user navigates through
  * @param {string} options.fileId - ID of the file the image shows
+ * @param {HTMLElement} options.hostEl - Element the preview container was set up in
  * @param {HTMLImageElement} options.imageEl - The viewer's image, laid out at its loaded size
  * @param {HTMLElement} options.viewerEl - The element the image scrolls in, hidden while the copy slides in
  * @return {void}
  */
-export function revealImage({ collection, fileId, imageEl, viewerEl }) {
+export function revealImage({ collection, fileId, hostEl, imageEl, viewerEl }) {
     const transition = held;
-    if (!transition || transition.incoming || transition.isFading) {
+    if (!transition || transition.hostEl !== hostEl || transition.incoming || transition.isFading) {
         return;
     }
     clearTimeout(transition.timeout);
