@@ -79,6 +79,25 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             expect(holdImage({ fileId: '1', hostEl: null, ...createViewer() })).toBe(false);
         });
 
+        test('should not hold a rotated image', () => {
+            expect(holdImage({ fileId: '1', hostEl, isRotated: true, ...createViewer() })).toBe(false);
+            expect(getOverlay()).toBeNull();
+        });
+
+        test('should end a slide in progress when the image it reveals is rotated and navigated away from', async () => {
+            hold('1');
+            const next = createViewer({ rect: NEXT_IMAGE, src: 'blob:http://localhost/next' });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
+            await flushDecode();
+
+            expect(holdImage({ fileId: '2', hostEl, isRotated: true, ...next })).toBe(false);
+            expect(getOverlay()).toBeNull();
+            expect(next.viewerEl.style.opacity).toBe('');
+
+            const { isHeld } = hold('3');
+            expect(isHeld).toBe(true);
+        });
+
         test('should fade the image out alone when no image viewer takes over in time', () => {
             const { previous } = hold();
 

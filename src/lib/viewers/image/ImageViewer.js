@@ -91,16 +91,15 @@ class ImageViewer extends ImageBaseViewer {
             this.removeListener('zoom', this.handleZoomEvent);
         }
 
-        // The transition revokes a held image's blob URL once it is off screen. It cannot carry the
-        // rotation transform, so a rotated image is not held.
+        // The transition revokes a held image's blob URL once it is off screen.
         const isHeld =
             !!this.imageEl &&
-            this.currentRotationAngle % 360 === 0 &&
             this.isNavigationTransitionEnabled() &&
             holdImage({
                 fileId: getProp(this.options, 'file.id'),
                 hostEl: this.getNavigationTransitionHostEl(),
                 imageEl: this.imageEl,
+                isRotated: this.currentRotationAngle % 360 !== 0,
                 viewerEl: this.wrapperEl,
             });
 

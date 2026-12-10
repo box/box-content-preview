@@ -127,6 +127,7 @@ describe('lib/viewers/image/ImageViewer', () => {
                     fileId: '1',
                     hostEl: containerEl,
                     imageEl,
+                    isRotated: false,
                     viewerEl: wrapperEl,
                 });
                 expect(revokeObjectURL).not.toHaveBeenCalledWith('blob:http://localhost/fake-blob-url');
@@ -141,23 +142,22 @@ describe('lib/viewers/image/ImageViewer', () => {
                 expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/fake-blob-url');
             });
 
-            test.each([90, 180, -90])('should not hold an image rotated %s degrees', angle => {
-                const revokeObjectURL = jest.spyOn(URL, 'revokeObjectURL');
-                image.currentRotationAngle = angle;
+            test.each`
+                angle   | isRotated
+                ${90}   | ${true}
+                ${180}  | ${true}
+                ${-90}  | ${true}
+                ${-360} | ${false}
+            `(
+                'should tell the transition the image is rotated $isRotated at $angle degrees',
+                ({ angle, isRotated }) => {
+                    image.currentRotationAngle = angle;
 
-                image.destroy();
+                    image.destroy();
 
-                expect(holdImage).not.toHaveBeenCalled();
-                expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/fake-blob-url');
-            });
-
-            test('should hold an image rotated a full turn', () => {
-                image.currentRotationAngle = -360;
-
-                image.destroy();
-
-                expect(holdImage).toHaveBeenCalled();
-            });
+                    expect(holdImage).toHaveBeenCalledWith(expect.objectContaining({ isRotated }));
+                },
+            );
         });
     });
 

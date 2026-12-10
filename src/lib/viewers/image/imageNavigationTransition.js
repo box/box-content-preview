@@ -83,10 +83,11 @@ const fadeAlone = transition => {
  * @param {string} options.fileId - ID of the file the image shows
  * @param {HTMLElement} options.hostEl - Element the preview container was set up in, which keeps the overlay
  * @param {HTMLImageElement} options.imageEl - The viewer's image
+ * @param {boolean} [options.isRotated] - Whether the image is rotated, which the overlay cannot show
  * @param {HTMLElement} options.viewerEl - The element the image scrolls in
  * @return {boolean}
  */
-export function holdImage({ fileId, hostEl, imageEl, viewerEl }) {
+export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl }) {
     // During rapid navigation the next viewer may not have shown its image yet: keep the one on screen.
     if (held && held.hostEl === hostEl && !held.incoming && !held.isFading) {
         clearTimeout(held.timeout);
@@ -98,7 +99,7 @@ export function holdImage({ fileId, hostEl, imageEl, viewerEl }) {
     if (held) {
         finish(held);
     }
-    if (!hostEl || imageEl.classList.contains(CLASS_INVISIBLE) || !imageEl.naturalWidth) {
+    if (!hostEl || isRotated || imageEl.classList.contains(CLASS_INVISIBLE) || !imageEl.naturalWidth) {
         return false;
     }
 
