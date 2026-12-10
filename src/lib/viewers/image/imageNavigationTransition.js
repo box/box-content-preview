@@ -10,8 +10,9 @@ const EASING = 'cubic-bezier(0.23, 1, 0.32, 1)';
 const IMAGE_TRANSITION = `opacity ${FADE_MS}ms ${EASING}, transform ${MOTION_MS}ms ${EASING}`;
 
 /**
- * The image of the viewer that was just destroyed, kept on screen until the next image viewer
- * loads. Each file gets a new Preview instance, so the hand-off has to outlive both.
+ * The image of the viewer that was just destroyed, or during rapid navigation a later file's
+ * thumbnail, kept on screen until the next image viewer loads. Each file gets a new Preview
+ * instance, so the hand-off has to outlive both.
  *
  * @type {Object|null}
  */
@@ -94,7 +95,7 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         held.fileId = fileId;
         held.isRapid = true;
         // Drops a thumbnail still decoding for the file navigated away from.
-        held.thumbnailRequest = (held.thumbnailRequest || 0) + 1;
+        held.thumbnailRequest += 1;
         const transition = held;
         transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
         return false;
@@ -135,6 +136,7 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         isRapid: isInterrupting,
         outgoing: imageEl,
         overlay,
+        thumbnailRequest: 0,
         timeout: 0,
         viewer,
         viewerWidth: viewer.width,
@@ -154,19 +156,18 @@ const isRapidHold = (transition, hostEl) =>
  * Does nothing unless the user navigated again before the previous image showed, or during a slide.
  *
  * @param {Object} options
- * @param {string} options.fileId - ID of the file the thumbnail shows
  * @param {Function} options.getDisplaySize - Longest side to show the thumbnail at, from its natural size
  * @param {HTMLElement} options.hostEl - Element the preview container was set up in
  * @param {string} options.url - Thumbnail URL, owned by the host
  * @return {void}
  */
-export function showThumbnail({ fileId, getDisplaySize, hostEl, url }) {
+export function showThumbnail({ getDisplaySize, hostEl, url }) {
     const transition = held;
     if (!isRapidHold(transition, hostEl)) {
         return;
     }
-    const request = (transition.thumbnailRequest || 0) + 1;
-    transition.thumbnailRequest = request;
+    transition.thumbnailRequest += 1;
+    const request = transition.thumbnailRequest;
 
     const thumbnail = new Image();
     thumbnail.src = url;
@@ -213,22 +214,23 @@ export function showThumbnail({ fileId, getDisplaySize, hostEl, url }) {
             }
 
             clearTimeout(transition.timeout);
-            Object.assign(transition, { blobUrl: null, box, fileId, outgoing: thumbnail });
+            Object.assign(transition, { blobUrl: null, box, outgoing: thumbnail });
             transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
         });
 }
 
 /**
  * Slides the held image out and a loaded image viewer's image in, while the overlay reshapes from
- * one image's box to the other's. Does nothing when no image is held in `hostEl`, so a preview never
- * slides in from another preview's image, as in version comparison.
+ * one image's box to the other's. Only dissolves after rapid navigation, with reduced motion, or for
+ * a file outside the collection. Does nothing when no image is held in `hostEl`, so a preview never
+ * animates in from another preview's image, as in version comparison.
  *
  * @param {Object} options
  * @param {string[]} options.collection - File IDs the user navigates through
  * @param {string} options.fileId - ID of the file the image shows
  * @param {HTMLElement} options.hostEl - Element the preview container was set up in
  * @param {HTMLImageElement} options.imageEl - The viewer's image, laid out at its loaded size
- * @param {HTMLElement} options.viewerEl - The element the image scrolls in, hidden while the copy slides in
+ * @param {HTMLElement} options.viewerEl - The element the image scrolls in, hidden while the copy animates in
  * @return {void}
  */
 export function revealImage({ collection, fileId, hostEl, imageEl, viewerEl }) {

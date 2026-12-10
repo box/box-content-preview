@@ -250,7 +250,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
         };
 
         const show = (fileId, url = `http://localhost/thumbnail-${fileId}`) =>
-            showThumbnail({ fileId, getDisplaySize, hostEl, url });
+            showThumbnail({ getDisplaySize, hostEl, url });
 
         beforeEach(() => {
             jest.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(320);
@@ -343,7 +343,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
         test('should ignore another host element', async () => {
             const previous = holdRapidly();
 
-            showThumbnail({ fileId: '3', getDisplaySize, hostEl: document.createElement('div'), url: 'x' });
+            showThumbnail({ getDisplaySize, hostEl: document.createElement('div'), url: 'x' });
             await flushDecode();
 
             expect(getOverlay().firstElementChild).toBe(previous.imageEl);

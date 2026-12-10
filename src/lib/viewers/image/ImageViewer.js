@@ -225,7 +225,6 @@ class ImageViewer extends ImageBaseViewer {
             return;
         }
         showThumbnail({
-            fileId: getProp(this.options, 'file.id'),
             getDisplaySize: size => this.estimatePlaceholderDisplaySize(size),
             hostEl: this.getNavigationTransitionHostEl(),
             url: hostPlaceholder.url,

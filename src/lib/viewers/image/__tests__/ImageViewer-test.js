@@ -212,7 +212,6 @@ describe('lib/viewers/image/ImageViewer', () => {
             image.showNavigationThumbnail();
 
             expect(showThumbnail).toHaveBeenCalledWith({
-                fileId: '1',
                 getDisplaySize: expect.any(Function),
                 hostEl: containerEl,
                 url: 'blob:host',
