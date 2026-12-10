@@ -143,10 +143,10 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
 
 /**
  * Slides the held image out and a loaded image viewer's image in, while the overlay reshapes from
- * one image's box to the other's. Only dissolves after rapid navigation (navigating again during a
- * transition), with reduced motion, or for a file outside the collection. Does nothing when no image
- * is held in `hostEl`, so a preview never animates in from another preview's image, as in version
- * comparison.
+ * one image's box to the other's. Dissolves without sliding with reduced motion or for a file outside
+ * the collection. After rapid navigation (navigating again before the next image shows or while it
+ * comes in), removes the held image without animating. Does nothing when no image is held in
+ * `hostEl`, so a preview never animates in from another preview's image, as in version comparison.
  *
  * @param {Object} options
  * @param {string[]} options.collection - File IDs the user navigates through
@@ -159,6 +159,10 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
 export function revealImage({ collection, fileId, hostEl, imageEl, viewerEl }) {
     const transition = held;
     if (!transition || transition.hostEl !== hostEl || transition.incoming || transition.isFading) {
+        return;
+    }
+    if (transition.isRapid) {
+        finish(transition);
         return;
     }
     clearTimeout(transition.timeout);
@@ -177,8 +181,7 @@ export function revealImage({ collection, fileId, hostEl, imageEl, viewerEl }) {
     transition.revealedEl = viewerEl;
     viewerEl.style.opacity = '0';
 
-    const isStill = transition.isRapid || prefersReducedMotion();
-    const direction = isStill ? 0 : getDirection(collection || [], transition.fileId, fileId);
+    const direction = prefersReducedMotion() ? 0 : getDirection(collection || [], transition.fileId, fileId);
     const shift = direction * transition.viewerWidth * TRAVEL_RATIO;
     const { box: from, outgoing, overlay } = transition;
 
