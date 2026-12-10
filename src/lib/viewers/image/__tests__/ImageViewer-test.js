@@ -130,6 +130,20 @@ describe('lib/viewers/image/ImageViewer', () => {
         );
     });
 
+    describe('isNavigationTransitionEnabled()', () => {
+        test.each([true, false])('should return the feature state (%s)', enabled => {
+            image.options.features = { imageNavigationTransition: { enabled } };
+
+            expect(image.isNavigationTransitionEnabled()).toBe(enabled);
+        });
+
+        test('should return false without the feature', () => {
+            image.options.features = {};
+
+            expect(image.isNavigationTransitionEnabled()).toBe(false);
+        });
+    });
+
     describe('load()', () => {
         test('should fetch the image as a blob URL and load it', () => {
             const blobUrl = 'blob:http://example.com/blob-id';
