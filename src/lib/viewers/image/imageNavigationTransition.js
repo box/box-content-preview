@@ -10,9 +10,8 @@ const EASING = 'cubic-bezier(0.23, 1, 0.32, 1)';
 const IMAGE_TRANSITION = `opacity ${FADE_MS}ms ${EASING}, transform ${MOTION_MS}ms ${EASING}`;
 
 /**
- * The image of the viewer that was just destroyed, or during rapid navigation a later file's
- * thumbnail, kept on screen until the next image viewer loads. Each file gets a new Preview
- * instance, so the hand-off has to outlive both.
+ * The image of the viewer that was just destroyed, kept on screen until the next image viewer
+ * loads. Each file gets a new Preview instance, so the hand-off has to outlive both.
  *
  * @type {Object|null}
  */
@@ -94,8 +93,6 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         clearTimeout(held.timeout);
         held.fileId = fileId;
         held.isRapid = true;
-        // Drops a thumbnail still decoding for the file navigated away from.
-        held.thumbnailRequest += 1;
         const transition = held;
         transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
         return false;
@@ -136,9 +133,7 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         isRapid: isInterrupting,
         outgoing: imageEl,
         overlay,
-        thumbnailRequest: 0,
         timeout: 0,
-        viewer,
         viewerWidth: viewer.width,
     };
     transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
@@ -146,84 +141,12 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
     return true;
 }
 
-const isRapidHold = (transition, hostEl) =>
-    !!transition && transition.hostEl === hostEl && transition.isRapid && !transition.incoming && !transition.isFading;
-
-/**
- * During rapid navigation, replaces the held image with the next file's thumbnail as soon as that
- * file's image viewer starts loading, so each file shows while the user steps through. The swap is
- * instant, and revealImage then dissolves the thumbnail into the loaded image without a slide.
- * Does nothing unless the user navigated again before the previous image showed, or during a slide.
- *
- * @param {Object} options
- * @param {Function} options.getDisplaySize - Longest side to show the thumbnail at, from its natural size
- * @param {HTMLElement} options.hostEl - Element the preview container was set up in
- * @param {string} options.url - Thumbnail URL, owned by the host
- * @return {void}
- */
-export function showThumbnail({ getDisplaySize, hostEl, url }) {
-    const transition = held;
-    if (!isRapidHold(transition, hostEl)) {
-        return;
-    }
-    transition.thumbnailRequest += 1;
-    const request = transition.thumbnailRequest;
-
-    const thumbnail = new Image();
-    thumbnail.src = url;
-    thumbnail
-        .decode()
-        .catch(() => undefined)
-        .then(() => {
-            const { naturalHeight: height, naturalWidth: width } = thumbnail;
-            // A newer file, the loaded image, or the end of the hold may have taken over meanwhile.
-            if (
-                held !== transition ||
-                transition.thumbnailRequest !== request ||
-                !isRapidHold(transition, hostEl) ||
-                !width ||
-                !height
-            ) {
-                return;
-            }
-
-            const { viewer } = transition;
-            const scale = Math.min(
-                getDisplaySize({ height, width }) / Math.max(width, height),
-                viewer.width / width,
-                viewer.height / height,
-            );
-            const size = { height: height * scale, width: width * scale };
-            const box = {
-                ...size,
-                left: viewer.left + (viewer.width - size.width) / 2,
-                top: viewer.top + (viewer.height - size.height) / 2,
-            };
-
-            thumbnail.alt = '';
-            place(thumbnail, { ...size, left: 0, top: 0 });
-            Object.assign(thumbnail.style, {
-                opacity: '1',
-                transform: 'translateX(0px)',
-                transition: IMAGE_TRANSITION,
-            });
-            place(transition.overlay, box);
-            transition.outgoing.replaceWith(thumbnail);
-            if (transition.blobUrl) {
-                URL.revokeObjectURL(transition.blobUrl);
-            }
-
-            clearTimeout(transition.timeout);
-            Object.assign(transition, { blobUrl: null, box, outgoing: thumbnail });
-            transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
-        });
-}
-
 /**
  * Slides the held image out and a loaded image viewer's image in, while the overlay reshapes from
- * one image's box to the other's. Only dissolves after rapid navigation, with reduced motion, or for
- * a file outside the collection. Does nothing when no image is held in `hostEl`, so a preview never
- * animates in from another preview's image, as in version comparison.
+ * one image's box to the other's. Only dissolves after rapid navigation (navigating again during a
+ * transition), with reduced motion, or for a file outside the collection. Does nothing when no image
+ * is held in `hostEl`, so a preview never animates in from another preview's image, as in version
+ * comparison.
  *
  * @param {Object} options
  * @param {string[]} options.collection - File IDs the user navigates through
