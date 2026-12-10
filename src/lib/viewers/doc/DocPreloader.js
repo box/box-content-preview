@@ -332,52 +332,53 @@ class DocPreloader extends EventEmitter {
             try {
                 /* global EXIF */
                 EXIF.getData(imageEl, () => {
-                    const userCommentRaw = EXIF.getTag(imageEl, EXIF_COMMENT_TAG_NAME);
-                    const userComment = userCommentRaw.map(c => String.fromCharCode(c)).join('');
-                    const match = EXIF_COMMENT_REGEX.exec(userComment);
+                    // Catch errors here: exif.js can call back after the outer try has already exited
+                    try {
+                        const userCommentRaw = EXIF.getTag(imageEl, EXIF_COMMENT_TAG_NAME);
+                        const userComment = userCommentRaw.map(c => String.fromCharCode(c)).join('');
+                        const match = EXIF_COMMENT_REGEX.exec(userComment);
 
-                    // There should be 3 pieces of metadata: PDF width, PDF height, and num pages
-                    if (!match || match.length !== 4) {
-                        reject(new Error('No valid EXIF data found'));
-                        return;
-                    }
-
-                    // Convert PDF Units to CSS Pixels
-                    let pdfWidth = parseInt(match[1], 10) * PDFJS_CSS_UNITS;
-                    let pdfHeight = parseInt(match[2], 10) * PDFJS_CSS_UNITS;
-                    const numPages = parseInt(match[3], 10);
-
-                    // Validate number of pages
-                    if (numPages <= 0) {
-                        reject(new Error('EXIF num pages data is invalid'));
-                        return;
-                    }
-
-                    // Validate PDF width and height by comparing ratio to preload image dimension ratio
-                    const pdfRatio = pdfWidth / pdfHeight;
-                    const imageRatio = imageEl.naturalWidth / imageEl.naturalHeight;
-
-                    if (Math.abs(pdfRatio - imageRatio) > ACCEPTABLE_RATIO_DIFFERENCE) {
-                        const rotatedPdfRatio = pdfHeight / pdfWidth;
-
-                        // Check if ratio is valid after height and width are swapped since PDF may be rotated
-                        if (Math.abs(rotatedPdfRatio - imageRatio) > ACCEPTABLE_RATIO_DIFFERENCE) {
-                            reject(new Error('EXIF PDF width and height are invalid'));
+                        // UserComment looks like "pdfWidth:1190.55pts,pdfHeight:841.89pts,numPages:6"
+                        if (!match || match.length !== 4) {
+                            reject(new Error('No valid EXIF data found'));
                             return;
                         }
 
-                        // Swap PDF width and height if swapped ratio seems correct
-                        const tempWidth = pdfWidth;
-                        pdfWidth = pdfHeight;
-                        pdfHeight = tempWidth;
-                    }
+                        // EXIF sizes are in PDF points; convert them to CSS pixels
+                        let pdfWidth = parseInt(match[1], 10) * PDFJS_CSS_UNITS;
+                        let pdfHeight = parseInt(match[2], 10) * PDFJS_CSS_UNITS;
+                        const numPages = parseInt(match[3], 10);
 
-                    // Resolve with valid PDF width, height, and num pages
-                    resolve({
-                        pdfWidth,
-                        pdfHeight,
-                        numPages,
-                    });
+                        if (numPages <= 0) {
+                            reject(new Error('EXIF num pages data is invalid'));
+                            return;
+                        }
+
+                        const pdfRatio = pdfWidth / pdfHeight;
+                        const imageRatio = imageEl.naturalWidth / imageEl.naturalHeight;
+
+                        if (Math.abs(pdfRatio - imageRatio) > ACCEPTABLE_RATIO_DIFFERENCE) {
+                            const rotatedPdfRatio = pdfHeight / pdfWidth;
+
+                            // The PDF may be rotated, so a swapped width and height also counts as a match
+                            if (Math.abs(rotatedPdfRatio - imageRatio) > ACCEPTABLE_RATIO_DIFFERENCE) {
+                                reject(new Error('EXIF PDF width and height are invalid'));
+                                return;
+                            }
+
+                            const tempWidth = pdfWidth;
+                            pdfWidth = pdfHeight;
+                            pdfHeight = tempWidth;
+                        }
+
+                        resolve({
+                            pdfWidth,
+                            pdfHeight,
+                            numPages,
+                        });
+                    } catch (e) {
+                        reject(new Error('Error reading EXIF data', { cause: e }));
+                    }
                 });
             } catch (e) {
                 reject(new Error('Error reading EXIF data'));
