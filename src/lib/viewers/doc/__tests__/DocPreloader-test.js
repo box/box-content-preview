@@ -429,12 +429,19 @@ describe('lib/viewers/doc/DocPreloader', () => {
                 },
                 getTag: jest.fn().mockReturnValue(''),
             };
-            docPreloader
-                .readEXIF(fakeImageEl)
-                .then(() => fail())
-                .catch(err => {
-                    expect(err).toBeInstanceOf(Error);
-                });
+
+            return expect(docPreloader.readEXIF(fakeImageEl)).rejects.toThrow('Error reading EXIF data');
+        });
+
+        test('should reject if the image has no EXIF data and getData calls back asynchronously', () => {
+            window.EXIF = {
+                getData: (imageEl, func) => {
+                    setTimeout(func);
+                },
+                getTag: jest.fn().mockReturnValue(undefined),
+            };
+
+            return expect(docPreloader.readEXIF(fakeImageEl)).rejects.toThrow('Error reading EXIF data');
         });
 
         test('should return a promise that eventually rejects if EXIF parser is not available', () => {
