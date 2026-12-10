@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, act } from '@testing-library/react';
 import FilmstripV2 from '../FilmstripV2';
+import type { FilmstripSheetSource } from '../../../media/filmstripV2';
 
 describe('FilmstripV2', () => {
     describe('visibility', () => {
@@ -75,10 +76,14 @@ describe('FilmstripV2', () => {
 
         test('should render the time as Blueprint text only when isBlueprintEnabled is true', () => {
             const { rerender } = render(<FilmstripV2 time={65} />);
-            expect(screen.getByTestId('bp-FilmstripV2-time').querySelector('[data-typography]')).not.toBeInTheDocument();
+            expect(
+                screen.getByTestId('bp-FilmstripV2-time').querySelector('[data-typography]'),
+            ).not.toBeInTheDocument();
 
             rerender(<FilmstripV2 isBlueprintEnabled time={65} />);
-            expect(screen.getByTestId('bp-FilmstripV2-time').querySelector('[data-typography]')).toHaveTextContent('1:05');
+            expect(screen.getByTestId('bp-FilmstripV2-time').querySelector('[data-typography]')).toHaveTextContent(
+                '1:05',
+            );
         });
     });
 
@@ -214,6 +219,76 @@ describe('FilmstripV2', () => {
             const frameImage = screen.getByTestId('bp-FilmstripV2-frameImage');
             expect(frameImage.style.backgroundPositionX).toBe('-1280px');
             expect(frameImage.style.backgroundPositionY).toBe('-90px');
+        });
+    });
+
+    describe('sheets', () => {
+        const tile = {
+            height: 90,
+            image: new Image(),
+            url: 'blob:sheet-2',
+            width: 176,
+            x: 352,
+            y: 180,
+        };
+        const getSheets = (sheetTile?: typeof tile): FilmstripSheetSource => ({
+            getTile: jest.fn(() => sheetTile),
+            requestSheetAt: jest.fn(),
+        });
+
+        test('should draw the tile for the time from its sheet, scaled to the display height', () => {
+            const sheets = getSheets(tile);
+            render(<FilmstripV2 imageUrl="https://example.com/filmstrip.jpg" sheets={sheets} time={83} />);
+
+            const frame = screen.getByTestId('bp-FilmstripV2-frame');
+            const frameImage = screen.getByTestId('bp-FilmstripV2-frameImage');
+            expect(sheets.getTile).toHaveBeenCalledWith(83);
+            expect(frame).toHaveStyle({ width: '264px' });
+            expect(frameImage.style.backgroundImage).toContain('blob:sheet-2');
+            expect(frameImage).toHaveStyle({ height: '90px', transform: 'scale(1.5)', width: '176px' });
+            expect(frameImage.style.backgroundPositionX).toBe('-352px');
+            expect(frameImage.style.backgroundPositionY).toBe('-180px');
+            expect(screen.queryByTestId('bp-FilmstripV2-crawler')).not.toBeInTheDocument();
+        });
+
+        test('should show the loading state at the video aspect ratio until the sheet arrives, then its tile', () => {
+            const sheets = getSheets();
+            const { rerender } = render(<FilmstripV2 aspectRatio={1} isShown sheets={sheets} time={83} />);
+
+            expect(screen.getByTestId('bp-FilmstripV2-frame')).toHaveStyle({ width: '135px' });
+            expect(screen.queryByTestId('bp-FilmstripV2-frameImage')).not.toBeInTheDocument();
+            expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
+
+            (sheets.getTile as jest.Mock).mockReturnValue(tile);
+            rerender(<FilmstripV2 aspectRatio={1} isShown sheets={sheets} time={83} />);
+
+            expect(screen.getByTestId('bp-FilmstripV2-frameImage').style.backgroundImage).toContain('blob:sheet-2');
+            expect(screen.queryByTestId('bp-FilmstripV2-crawler')).not.toBeInTheDocument();
+        });
+
+        test('should request the sheet for the time only while shown', () => {
+            const sheets = getSheets();
+            const { rerender } = render(<FilmstripV2 isShown={false} sheets={sheets} time={10} />);
+            expect(sheets.requestSheetAt).not.toHaveBeenCalled();
+
+            rerender(<FilmstripV2 isShown sheets={sheets} time={10} />);
+            rerender(<FilmstripV2 isShown sheets={sheets} time={70} />);
+
+            expect(sheets.requestSheetAt).toHaveBeenNthCalledWith(1, 10);
+            expect(sheets.requestSheetAt).toHaveBeenNthCalledWith(2, 70);
+        });
+
+        test('should request the sheet again when its tile is evicted while shown', () => {
+            const sheets = getSheets(tile);
+            const { rerender } = render(<FilmstripV2 isShown sheets={sheets} time={83} />);
+            expect(sheets.requestSheetAt).toHaveBeenCalledTimes(1);
+
+            (sheets.getTile as jest.Mock).mockReturnValue(undefined);
+            rerender(<FilmstripV2 isShown sheets={sheets} time={83} />);
+
+            expect(sheets.requestSheetAt).toHaveBeenCalledTimes(2);
+            expect(sheets.requestSheetAt).toHaveBeenLastCalledWith(83);
+            expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
         });
     });
 });

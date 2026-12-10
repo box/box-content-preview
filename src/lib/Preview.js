@@ -1352,10 +1352,16 @@ class Preview extends EventEmitter {
             isFeatureEnabled(this.options.features, AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES) &&
             this.isVideoFileByExtension() &&
             !this.hasTranscriptionRep(this.file);
+        const needsFilmstripV2Rep =
+            this.canUseDash() &&
+            this.isFilmstripV2Enabled() &&
+            this.isVideoFileByExtension() &&
+            !this.hasFilmstripV2Rep(this.file);
         // Captions are optional — do not treat a missing extracted_text rep like missing
         // dash/mp4. skipServerUpdate still skips this refresh; default reopen already
         // calls loadFromServer() because skipServerUpdate is false.
-        const needsServerRefresh = !this.options.skipServerUpdate || needsVideoReps || needsTranscriptionRep;
+        const needsServerRefresh =
+            !this.options.skipServerUpdate || needsVideoReps || needsTranscriptionRep || needsFilmstripV2Rep;
 
         // Play from cache immediately. Default reopen still refreshes file info in the
         // background; handleFileInfoResponse then updates the live viewer if extracted_text
@@ -1508,7 +1514,7 @@ class Preview extends EventEmitter {
             // cache; throw error_account instead of waiting forever on an empty player.
             if (this.isVideoFileByExtension() && !this.hasPlayableVideoReps(file)) {
                 if (isFileWatermarked) {
-                   this.throwPreviewBlockedByWatermarkError(file); 
+                    this.throwPreviewBlockedByWatermarkError(file);
                 }
                 throw new PreviewError(ERROR_CODE.ACCOUNT, __('error_account'));
             }
@@ -1519,6 +1525,13 @@ class Preview extends EventEmitter {
                 this.isVideoFileByExtension() &&
                 !this.hasTranscriptionRep(cachedFile) &&
                 this.hasTranscriptionRep(file);
+            const needsFilmstripV2Reload =
+                this.canUseDash() &&
+                this.isFilmstripV2Enabled() &&
+                this.isVideoFileByExtension() &&
+                // The viewer keeps its own copy of the file, which a host's updateFileCache() doesn't reach
+                !this.hasFilmstripV2Rep(this.viewer?.options?.file || cachedFile) &&
+                this.hasFilmstripV2Rep(file);
 
             // Should load viewer for first time if:
             //   - File isn't cached OR
@@ -1532,16 +1545,21 @@ class Preview extends EventEmitter {
             } else if (cachedFile.file_version.sha1 !== file.file_version.sha1 || isFileWatermarked) {
                 this.logger.setCacheStale(); // Log that cache is stale
                 this.reload(true); // Reload viewer without fetching updated file info from server
-            } else if (needsTranscriptionReload) {
-                // Cache was valid but lacked extracted_text (e.g. prefetch without the hint).
+            } else if (needsTranscriptionReload || needsFilmstripV2Reload) {
+                // Cache was valid but lacked extracted_text or filmstrip_v2 (e.g. prefetch without the hint).
                 // Server refresh now has the rep — update the already-playing viewer so
                 // loadTranscription can attach captions. Only call it after loadeddata;
                 // calling earlier duplicates the Auto-generated Shaka track and can throw
                 // if UI is not ready. If loadeddata has not fired, the handler uses this file.
                 if (this.viewer) {
                     this.viewer.options.file = this.file;
-                    if (this.viewer.isLoaded() && typeof this.viewer.loadTranscription === 'function') {
-                        this.viewer.loadTranscription();
+                    if (this.viewer.isLoaded()) {
+                        if (needsTranscriptionReload && typeof this.viewer.loadTranscription === 'function') {
+                            this.viewer.loadTranscription();
+                        }
+                        if (needsFilmstripV2Reload && typeof this.viewer.loadFilmStrip === 'function') {
+                            this.viewer.loadFilmStrip();
+                        }
                     }
                 }
             }
@@ -1701,6 +1719,38 @@ class Preview extends EventEmitter {
         }
         const extractedText = getRepresentation(file, 'extracted_text');
         return !!extractedText?.content?.url_template;
+    }
+
+    /**
+     * Whether the V2 video player reads scrubber thumbnails from filmstrip_v2 instead of the legacy filmstrip.
+     * Matches DashViewer#isFilmstripV2Enabled, which also needs the React controls and the Blueprint media
+     * controls. Video360Viewer uses the legacy controls without Blueprint, and those only read the legacy filmstrip.
+     *
+     * @private
+     * @return {boolean}
+     */
+    isFilmstripV2Enabled() {
+        const { features, viewers } = this.options;
+        return (
+            isFeatureEnabled(features, USE_FILMSTRIP_V2) &&
+            isFeatureEnabled(features, VIDEO_PLAYER_V2) &&
+            isFeatureEnabled(features, BLUEPRINT_MIGRATION_MEDIA_CONTROLS) &&
+            !!getProp(viewers, 'Dash.useReactControls')
+        );
+    }
+
+    /**
+     * Returns true if file has a filmstrip_v2 rep with a content URL.
+     *
+     * @private
+     * @param {Object} file - File object
+     * @return {boolean}
+     */
+    hasFilmstripV2Rep(file) {
+        if (!file?.representations?.entries) {
+            return false;
+        }
+        return !!getRepresentation(file, 'filmstrip_v2')?.content?.url_template;
     }
 
     /**
@@ -2263,15 +2313,9 @@ class Preview extends EventEmitter {
      */
     getRequestHeaders(token) {
         const isDash = this.canUseDash();
-        let videoHint = isDash ? X_REP_HINT_VIDEO_DASH : X_REP_HINT_VIDEO_MP4;
-
-        // Only the V2 player can show filmstrip_v2. The legacy filmstrip stays until the scrubber reads v2.
-        if (
-            isDash &&
-            isFeatureEnabled(this.options.features, USE_FILMSTRIP_V2) &&
-            isFeatureEnabled(this.options.features, VIDEO_PLAYER_V2)
-        ) {
-            videoHint += X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2;
+        let videoHint = X_REP_HINT_VIDEO_MP4;
+        if (isDash) {
+            videoHint = this.isFilmstripV2Enabled() ? X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2 : X_REP_HINT_VIDEO_DASH;
         }
 
         if (isDash && isFeatureEnabled(this.options.features, AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES)) {
