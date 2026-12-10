@@ -1084,13 +1084,18 @@ class DashViewer extends VideoBaseViewer {
 
     /**
      * Whether the V2 controls read thumbnails from filmstrip_v2. Preview requests only filmstrip_v2, not the
-     * legacy filmstrip, when this is on, so there is no fallback.
+     * legacy filmstrip, when this is on, so there is no fallback. Matches Preview#isFilmstripV2Enabled.
      *
      * @private
      * @return {boolean}
      */
     isFilmstripV2Enabled() {
-        return this.featureEnabled(USE_FILMSTRIP_V2) && this.useReactControls() && this.isVideoControlsV2Enabled();
+        return (
+            this.featureEnabled(USE_FILMSTRIP_V2) &&
+            this.isBlueprintMediaControlsEnabled() &&
+            this.useReactControls() &&
+            this.isVideoControlsV2Enabled()
+        );
     }
 
     /**

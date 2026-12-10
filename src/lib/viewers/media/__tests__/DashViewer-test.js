@@ -1150,7 +1150,10 @@ describe('lib/viewers/media/DashViewer', () => {
                 getPromise: jest.fn(() => Promise.resolve()),
                 removeListener: jest.fn(),
             };
-            jest.spyOn(dash, 'featureEnabled').mockImplementation(feature => feature === 'useFilmstripV2.enabled');
+            jest.spyOn(dash, 'featureEnabled').mockImplementation(
+                feature =>
+                    feature === 'useFilmstripV2.enabled' || feature === 'blueprintMigrationMediaControls.enabled',
+            );
             jest.spyOn(dash, 'useReactControls').mockReturnValue(true);
             jest.spyOn(dash, 'isVideoControlsV2Enabled').mockReturnValue(true);
             jest.spyOn(dash, 'getRepStatus').mockReturnValue(stubs.status);
@@ -1185,6 +1188,16 @@ describe('lib/viewers/media/DashViewer', () => {
             dash.loadFilmStrip();
 
             expect(dash.getRepStatus).toBeCalledTimes(1);
+        });
+
+        test('should load the legacy filmstrip when the Blueprint media controls are off', () => {
+            dash.featureEnabled.mockImplementation(feature => feature === 'useFilmstripV2.enabled');
+
+            dash.loadFilmStrip();
+
+            expect(dash.getRepStatus).toBeCalledWith(legacyFilmstrip);
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            expect(stubs.apiGet).not.toBeCalled();
         });
 
         test('should start loading when a file info refresh adds the rep after a first call without it', async () => {

@@ -1514,7 +1514,7 @@ class Preview extends EventEmitter {
             // cache; throw error_account instead of waiting forever on an empty player.
             if (this.isVideoFileByExtension() && !this.hasPlayableVideoReps(file)) {
                 if (isFileWatermarked) {
-                   this.throwPreviewBlockedByWatermarkError(file); 
+                    this.throwPreviewBlockedByWatermarkError(file);
                 }
                 throw new PreviewError(ERROR_CODE.ACCOUNT, __('error_account'));
             }
@@ -1723,7 +1723,8 @@ class Preview extends EventEmitter {
 
     /**
      * Whether the V2 video player reads scrubber thumbnails from filmstrip_v2 instead of the legacy filmstrip.
-     * Matches DashViewer#isFilmstripV2Enabled, which also needs the React controls.
+     * Matches DashViewer#isFilmstripV2Enabled, which also needs the React controls and the Blueprint media
+     * controls. Video360Viewer uses the legacy controls without Blueprint, and those only read the legacy filmstrip.
      *
      * @private
      * @return {boolean}
@@ -1733,6 +1734,7 @@ class Preview extends EventEmitter {
         return (
             isFeatureEnabled(features, USE_FILMSTRIP_V2) &&
             isFeatureEnabled(features, VIDEO_PLAYER_V2) &&
+            isFeatureEnabled(features, BLUEPRINT_MIGRATION_MEDIA_CONTROLS) &&
             !!getProp(viewers, 'Dash.useReactControls')
         );
     }

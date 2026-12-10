@@ -62,6 +62,11 @@ const tokens = require('../tokens');
 const PREFETCH_COUNT = 4; // number of files to prefetch
 const MOUSEMOVE_THROTTLE = 1500; // for showing or hiding the navigation icons
 const KEYDOWN_EXCEPTIONS = ['INPUT', 'SELECT', 'TEXTAREA']; // Ignore keydown events on these elements
+const FILMSTRIP_V2_FEATURES = [
+    'useFilmstripV2.enabled',
+    'videoPlayerV2.enabled',
+    'blueprintMigrationMediaControls.enabled',
+];
 const sandbox = sinon.createSandbox();
 
 let stubs = {};
@@ -2380,9 +2385,7 @@ describe('lib/Preview', () => {
 
         test('should refresh from server when skipServerUpdate but video lacks the filmstrip_v2 rep', () => {
             jest.spyOn(Browser, 'canPlayDash').mockReturnValue(true);
-            isFeatureEnabled.mockImplementation(
-                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
-            );
+            isFeatureEnabled.mockImplementation((_, name) => FILMSTRIP_V2_FEATURES.includes(name));
             preview.options.viewers = { Dash: { useReactControls: true } };
             jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
             jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
@@ -2403,9 +2406,7 @@ describe('lib/Preview', () => {
 
         test('should not refresh for filmstrip_v2 when skipServerUpdate and dash is unavailable', () => {
             jest.spyOn(Browser, 'canPlayDash').mockReturnValue(false);
-            isFeatureEnabled.mockImplementation(
-                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
-            );
+            isFeatureEnabled.mockImplementation((_, name) => FILMSTRIP_V2_FEATURES.includes(name));
             preview.options.viewers = { Dash: { useReactControls: true } };
             jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
             jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
@@ -2425,9 +2426,7 @@ describe('lib/Preview', () => {
         });
 
         test('should not refresh for filmstrip_v2 when skipServerUpdate and the rep is cached', () => {
-            isFeatureEnabled.mockImplementation(
-                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
-            );
+            isFeatureEnabled.mockImplementation((_, name) => FILMSTRIP_V2_FEATURES.includes(name));
             jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
             jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
             preview.options.skipServerUpdate = true;
@@ -2819,9 +2818,7 @@ describe('lib/Preview', () => {
 
         test('should update viewer and load the filmstrip when cache lacked filmstrip_v2 and viewer is loaded', () => {
             jest.spyOn(Browser, 'canPlayDash').mockReturnValue(true);
-            isFeatureEnabled.mockImplementation(
-                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
-            );
+            isFeatureEnabled.mockImplementation((_, name) => FILMSTRIP_V2_FEATURES.includes(name));
             preview.options.viewers = { Dash: { useReactControls: true } };
             jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
             preview.file.extension = 'avi';
@@ -2859,9 +2856,7 @@ describe('lib/Preview', () => {
             ${'the viewer already has the rep'}                 | ${true}      | ${false}
         `('should decide the filmstrip_v2 reload from the viewer file when $name', ({ viewerHasRep, shouldLoad }) => {
             jest.spyOn(Browser, 'canPlayDash').mockReturnValue(true);
-            isFeatureEnabled.mockImplementation(
-                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
-            );
+            isFeatureEnabled.mockImplementation((_, name) => FILMSTRIP_V2_FEATURES.includes(name));
             preview.options.viewers = { Dash: { useReactControls: true } };
             jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
             preview.file.extension = 'avi';
@@ -4437,9 +4432,7 @@ describe('lib/Preview', () => {
 
         test('should request filmstrip_v2 instead of filmstrip when filmstrip v2 and video player v2 are enabled', () => {
             stubs.canPlayDash.mockReturnValue(true);
-            isFeatureEnabled.mockImplementation(
-                (_, feature) => feature === 'useFilmstripV2.enabled' || feature === 'videoPlayerV2.enabled',
-            );
+            isFeatureEnabled.mockImplementation((_, feature) => FILMSTRIP_V2_FEATURES.includes(feature));
             preview.options.viewers = { Dash: { useReactControls: true } };
             stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip_v2]';
 
@@ -4451,7 +4444,8 @@ describe('lib/Preview', () => {
             name                                      | enabledFeatures                                        | useReactControls
             ${'filmstrip v2 without video player v2'} | ${['useFilmstripV2.enabled']}                          | ${true}
             ${'video player v2 without filmstrip v2'} | ${['videoPlayerV2.enabled']}                           | ${true}
-            ${'the React controls off'}               | ${['useFilmstripV2.enabled', 'videoPlayerV2.enabled']} | ${false}
+            ${'the Blueprint media controls off'}     | ${['useFilmstripV2.enabled', 'videoPlayerV2.enabled']} | ${true}
+            ${'the React controls off'}               | ${FILMSTRIP_V2_FEATURES}                               | ${false}
         `('should keep the filmstrip hint with $name', ({ enabledFeatures, useReactControls }) => {
             stubs.canPlayDash.mockReturnValue(true);
             isFeatureEnabled.mockImplementation((_, feature) => enabledFeatures.includes(feature));
@@ -4463,9 +4457,7 @@ describe('lib/Preview', () => {
         });
 
         test('should not request either filmstrip without dash', () => {
-            isFeatureEnabled.mockImplementation(
-                (_, feature) => feature === 'useFilmstripV2.enabled' || feature === 'videoPlayerV2.enabled',
-            );
+            isFeatureEnabled.mockImplementation((_, feature) => FILMSTRIP_V2_FEATURES.includes(feature));
             stubs.headers['X-Rep-Hints'] += '[mp4]';
 
             preview.getRequestHeaders();
