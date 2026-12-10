@@ -464,6 +464,26 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 expect(docBase.ocrSwapLoadingTask).toBeNull();
             });
 
+            test('should unsubscribe from the annotator store', () => {
+                const unsubscribe = jest.fn();
+                docBase.unsubscribeAnnotatorStore = unsubscribe;
+
+                docBase.destroy();
+
+                expect(unsubscribe).toBeCalled();
+                expect(docBase.unsubscribeAnnotatorStore).toBeNull();
+            });
+
+            test('should discard an ocr_pdf held for an open annotation popup', () => {
+                const loadingTask = { destroy: jest.fn() };
+                docBase.pendingOcrSwap = { doc: {}, loadingTask, pdfUrl: 'ocr-url', representation: {} };
+
+                docBase.destroy();
+
+                expect(loadingTask.destroy).toBeCalled();
+                expect(docBase.pendingOcrSwap).toBeNull();
+            });
+
             test('should clean up the viewer', () => {
                 docBase.pdfViewer = {
                     cleanup: jest.fn(),
@@ -1977,6 +1997,278 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
                 expect(docBase.options.representation).toBe(ocrPdfRep);
+            });
+
+            describe('with an open annotation popup', () => {
+                let annotatorStore;
+                let doc;
+
+                const createAnnotatorStore = () => {
+                    let state = { annotations: { activeId: null, byId: {} }, options: {} };
+                    const listeners = new Set();
+                    const notify = () => listeners.forEach(listener => listener());
+                    return {
+                        getState: () => state,
+                        notify,
+                        setAnnotations: annotations => {
+                            state = { ...state, annotations: { ...state.annotations, ...annotations } };
+                            notify();
+                        },
+                        setOptions: options => {
+                            state = { ...state, options: { ...state.options, ...options } };
+                            notify();
+                        },
+                        subscribe: listener => {
+                            listeners.add(listener);
+                            return () => listeners.delete(listener);
+                        },
+                    };
+                };
+
+                const openThread = (id, annotation = {}) =>
+                    annotatorStore.setAnnotations({ activeId: id, byId: { [id]: { id, ...annotation } } });
+
+                const loadHeldSwap = async () => {
+                    docBase.swapToOcrPdf(ocrPdfRep);
+                    resolveDoc(doc);
+                    await flush();
+                };
+
+                beforeEach(() => {
+                    doc = { getPage: jest.fn().mockResolvedValue({}) };
+                    annotatorStore = createAnnotatorStore();
+                    annotatorStore.subscribe(docBase.scheduleAttachPendingOcrSwap);
+                    docBase.annotator = { emit: jest.fn(), store: annotatorStore };
+                    jest.spyOn(docBase, 'processAnnotationModeChange').mockImplementation();
+                });
+
+                test('should hold the loaded ocr_pdf while an annotation draft is open', async () => {
+                    const previousRep = docBase.options.representation;
+                    const previousTask = docBase.pdfLoadingTask;
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+
+                    await loadHeldSwap();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+                    expect(docBase.pdfLinkService.setDocument).not.toBeCalled();
+                    expect(docBase.options.representation).toBe(previousRep);
+                    expect(docBase.pdfLoadingTask).toBe(previousTask);
+                    expect(previousTask.destroy).not.toBeCalled();
+                    expect(swapLoadingTask.destroy).not.toBeCalled();
+                });
+
+                test('should hold the swap when a draft opens while the ocr_pdf loads', async () => {
+                    docBase.swapToOcrPdf(ocrPdfRep);
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: 'region' });
+                    resolveDoc(doc);
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+                });
+
+                test('should not hold the swap while drawing strokes, even after every stroke is deleted', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: 'drawing' });
+
+                    await loadHeldSwap();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should attach the held ocr_pdf once the draft is cancelled', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'cancel', type: 'region' });
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                    expect(docBase.options.representation).toBe(ocrPdfRep);
+                    expect(docBase.pendingOcrSwap).toBeNull();
+                });
+
+                test('should keep holding when a new region drag replaces a staged region', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    annotatorStore.notify();
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'cancel', type: 'region' });
+                    annotatorStore.notify();
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: 'region' });
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+                });
+
+                test('should attach the held ocr_pdf once the drafted annotation is posted', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    docBase.handleAnnotationCreateEvent({ annotation: { id: '123' }, meta: { status: 'pending' } });
+                    await flush();
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+
+                    docBase.handleAnnotationCreateEvent({ annotation: { id: '123' }, meta: { status: 'success' } });
+                    await flush();
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should attach the held ocr_pdf once the annotation mode changes', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    docBase.handleAnnotationModeChangeEvent({ mode: 'none' });
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should keep holding after a post while the new annotation thread is open', async () => {
+                    docBase.annotator.emit.mockImplementation((event, id) => {
+                        if (event === 'annotations_active_set') {
+                            openThread(id);
+                        }
+                    });
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    docBase.handleAnnotationCreateEvent({ annotation: { id: '123' }, meta: { status: 'success' } });
+                    await flush();
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+
+                    annotatorStore.setAnnotations({ activeId: null });
+                    await flush();
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should hold the swap while an annotation thread is open and attach once it closes', async () => {
+                    openThread('123');
+                    await loadHeldSwap();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+
+                    annotatorStore.setAnnotations({ activeId: null });
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should attach the held ocr_pdf once the open annotation is deleted', async () => {
+                    openThread('123');
+                    await loadHeldSwap();
+
+                    annotatorStore.setAnnotations({ byId: {} });
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should not hold the swap for a selected annotation that is not loaded', async () => {
+                    annotatorStore.setAnnotations({ activeId: '123', byId: { 456: { id: '456' } } });
+
+                    await loadHeldSwap();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should hold the swap once a selected annotation loads after initialization', async () => {
+                    annotatorStore.setAnnotations({ activeId: '123', byId: {} });
+                    docBase.swapToOcrPdf(ocrPdfRep);
+
+                    annotatorStore.setAnnotations({ byId: { 123: { id: '123' } } });
+                    resolveDoc(doc);
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+
+                    annotatorStore.setAnnotations({ activeId: null });
+                    await flush();
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should not hold the swap for a resolved annotation hidden by the resolved filter', async () => {
+                    annotatorStore.setOptions({ showResolved: false });
+                    openThread('123', { status: 'resolved' });
+
+                    await loadHeldSwap();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should hold the swap for a resolved annotation while resolved annotations are shown', async () => {
+                    openThread('123', { status: 'resolved' });
+
+                    await loadHeldSwap();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+                });
+
+                test('should not hold the swap for an annotation thread when the annotator has no store', async () => {
+                    docBase.annotator = { emit: jest.fn() };
+
+                    await loadHeldSwap();
+
+                    expect(docBase.pdfViewer.setDocument).toBeCalledWith(doc);
+                });
+
+                test('should capture the view state when the held ocr_pdf attaches', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    docBase.pdfViewer.currentPageNumber = 9;
+                    docBase.pdfViewer.currentScaleValue = '0.75';
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'cancel', type: 'region' });
+                    await flush();
+
+                    expect(docBase.pendingSwapViewState).toEqual(expect.objectContaining({ page: 9, scale: '0.75' }));
+                });
+
+                test('should put the fallback back when attaching the held ocr_pdf throws', async () => {
+                    const previousRep = docBase.options.representation;
+                    const previousTask = docBase.pdfLoadingTask;
+                    docBase.pdfViewer.setDocument.mockImplementationOnce(() => {
+                        throw new Error('attach failed');
+                    });
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'cancel', type: 'region' });
+                    await flush();
+
+                    expect(docBase.options.representation).toBe(previousRep);
+                    expect(docBase.pdfLoadingTask).toBe(previousTask);
+                    expect(previousTask.destroy).not.toBeCalled();
+                    expect(swapLoadingTask.destroy).toBeCalled();
+                    expect(stubs.consoleWarn).toBeCalledWith(expect.stringContaining('ocr_pdf'), expect.any(Error));
+                });
+
+                test('should not throw when destroying the failed ocr_pdf loading task throws', async () => {
+                    const previousRep = docBase.options.representation;
+                    docBase.pdfViewer.setDocument.mockImplementationOnce(() => {
+                        throw new Error('attach failed');
+                    });
+                    swapLoadingTask.destroy.mockImplementation(() => {
+                        throw new Error('destroy failed');
+                    });
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'cancel', type: 'region' });
+                    expect(() => docBase.attachPendingOcrSwap()).not.toThrow();
+
+                    expect(docBase.options.representation).toBe(previousRep);
+                    expect(stubs.consoleWarn).toBeCalledWith(expect.stringContaining('ocr_pdf'), expect.any(Error));
+                });
+
+                test('should not attach the held ocr_pdf after the viewer is destroyed', async () => {
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: 'region' });
+                    await loadHeldSwap();
+
+                    jest.spyOn(docBase, 'isDestroyed').mockReturnValue(true);
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'cancel', type: 'region' });
+                    await flush();
+
+                    expect(docBase.pdfViewer.setDocument).not.toBeCalled();
+                });
             });
         });
 
@@ -5692,7 +5984,40 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     'creator_status_change',
                     docBase.handleAnnotationCreatorChangeEvent,
                 );
+                expect(docBase.annotator.addListener).toBeCalledWith(
+                    'annotations_mode_change',
+                    docBase.handleAnnotationModeChangeEvent,
+                );
                 expect(docBase.emit).toBeCalledWith('annotator', docBase.annotator);
+            });
+
+            test('should re-check a held ocr_pdf whenever the annotator store changes', () => {
+                const unsubscribe = jest.fn();
+                docBase.annotator.store = { subscribe: jest.fn().mockReturnValue(unsubscribe) };
+
+                docBase.initAnnotations();
+
+                expect(docBase.annotator.store.subscribe).toBeCalledWith(docBase.scheduleAttachPendingOcrSwap);
+                expect(docBase.unsubscribeAnnotatorStore).toBe(unsubscribe);
+            });
+
+            test('should subscribe to the annotator store even without the annotation controls', () => {
+                docBase.areNewAnnotationsEnabled.mockReturnValue(false);
+                docBase.annotator.store = { subscribe: jest.fn().mockReturnValue(jest.fn()) };
+
+                docBase.initAnnotations();
+
+                expect(docBase.annotator.store.subscribe).toBeCalledWith(docBase.scheduleAttachPendingOcrSwap);
+                expect(docBase.annotator.addListener).not.toBeCalledWith(
+                    'creator_status_change',
+                    docBase.handleAnnotationCreatorChangeEvent,
+                );
+            });
+
+            test('should not subscribe when the annotator has no store', () => {
+                docBase.initAnnotations();
+
+                expect(docBase.unsubscribeAnnotatorStore).toBeUndefined();
             });
         });
 
@@ -5747,6 +6072,53 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 });
 
                 expect(docBase.processAnnotationModeChange).toBeCalledWith(AnnotationMode.HIGHLIGHT);
+            });
+
+            ['create', 'update', 'started', 'staged'].forEach(status => {
+                test(`should mark an annotation draft as open on ${status}`, () => {
+                    docBase.processAnnotationModeChange = jest.fn();
+
+                    docBase.handleAnnotationCreatorChangeEvent({ status, type: AnnotationMode.REGION });
+
+                    expect(docBase.isAnnotationPopupOpen()).toBe(true);
+                });
+            });
+
+            ['cancel', 'init'].forEach(status => {
+                test(`should mark the annotation draft as closed on ${status}`, () => {
+                    docBase.processAnnotationModeChange = jest.fn();
+                    docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: AnnotationMode.REGION });
+
+                    docBase.handleAnnotationCreatorChangeEvent({ status, type: AnnotationMode.REGION });
+
+                    expect(docBase.isAnnotationPopupOpen()).toBe(false);
+                });
+            });
+
+            test('should not mark a draft as open while drawing strokes before the comment box opens', () => {
+                docBase.processAnnotationModeChange = jest.fn();
+
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: AnnotationMode.DRAWING });
+
+                expect(docBase.isAnnotationPopupOpen()).toBe(false);
+            });
+
+            test('should mark the draft as closed when a staged drawing goes back to drawing strokes', () => {
+                docBase.processAnnotationModeChange = jest.fn();
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: AnnotationMode.DRAWING });
+
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'started', type: AnnotationMode.DRAWING });
+
+                expect(docBase.isAnnotationPopupOpen()).toBe(false);
+            });
+
+            test('should keep the annotation draft open on an unrelated status', () => {
+                docBase.processAnnotationModeChange = jest.fn();
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'staged', type: AnnotationMode.REGION });
+
+                docBase.handleAnnotationCreatorChangeEvent({ status: 'rejected', type: AnnotationMode.REGION });
+
+                expect(docBase.isAnnotationPopupOpen()).toBe(true);
             });
         });
 
