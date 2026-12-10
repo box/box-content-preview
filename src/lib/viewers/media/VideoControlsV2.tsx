@@ -67,6 +67,7 @@ export default function VideoControlsV2({
     durationTime = 0,
     experiences,
     filmstripInterval,
+    filmstripSheets,
     filmstripUrl,
     fps,
     canChangeTimeFormat,
@@ -97,6 +98,7 @@ export default function VideoControlsV2({
     onScrub,
     onScrubEnd,
     onScrubStart,
+    onScrubberResize,
     onSubtitleChange,
     onSubtitlesToggle,
     onTimeChange,
@@ -192,6 +194,7 @@ export default function VideoControlsV2({
                     currentTime={currentTime}
                     durationTime={durationTime}
                     filmstripInterval={filmstripInterval}
+                    filmstripSheets={filmstripSheets}
                     filmstripUrl={filmstripUrl}
                     fps={fps}
                     isBlueprintEnabled={isBlueprintEnabled}
@@ -200,6 +203,7 @@ export default function VideoControlsV2({
                     onScrub={onScrub}
                     onScrubEnd={onScrubEnd}
                     onScrubStart={onScrubStart}
+                    onScrubberResize={onScrubberResize}
                     onTimeChange={onTimeChange}
                 />
                 <div className="bp-VideoControlsV2-bar">

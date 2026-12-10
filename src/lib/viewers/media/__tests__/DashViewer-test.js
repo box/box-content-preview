@@ -1116,6 +1116,182 @@ describe('lib/viewers/media/DashViewer', () => {
         });
     });
 
+    describe('loadFilmStrip() with filmstrip v2', () => {
+        const manifest = {
+            columns: 8,
+            duration: 100,
+            frame_height: 90,
+            frames_per_sheet: 64,
+            interval: 1,
+            rows: 8,
+            sheet_duration: 64,
+            sheets: 2,
+            version: 2,
+        };
+        const filmstripV2 = {
+            representation: 'filmstrip_v2',
+            content: { url_template: 'https://api.box.com/filmstrip_v2/{+asset_path}' },
+            status: { state: 'success' },
+        };
+        const legacyFilmstrip = {
+            representation: 'filmstrip',
+            content: { url_template: 'https://api.box.com/filmstrip' },
+            metadata: { interval: 1 },
+            status: { state: 'success' },
+        };
+
+        beforeEach(() => {
+            dash.options.file = {
+                id: 0,
+                representations: { entries: [{ representation: 'dash' }, legacyFilmstrip, filmstripV2] },
+            };
+            stubs.status = {
+                destroy: jest.fn(),
+                getPromise: jest.fn(() => Promise.resolve()),
+                removeListener: jest.fn(),
+            };
+            jest.spyOn(dash, 'featureEnabled').mockImplementation(feature => feature === 'useFilmstripV2.enabled');
+            jest.spyOn(dash, 'useReactControls').mockReturnValue(true);
+            jest.spyOn(dash, 'isVideoControlsV2Enabled').mockReturnValue(true);
+            jest.spyOn(dash, 'getRepStatus').mockReturnValue(stubs.status);
+            jest.spyOn(dash, 'createContentUrlV2').mockImplementation((template, asset) => `https://dl/${asset}`);
+            jest.spyOn(dash, 'emitMetric').mockImplementation();
+            stubs.fetchBlobUrl = jest.spyOn(dash, 'fetchContentAsBlobUrl').mockReturnValue(new Promise(() => {}));
+            stubs.apiGet = jest.spyOn(stubs.api, 'get').mockResolvedValue(manifest);
+            stubs.renderUI = jest.spyOn(dash, 'renderUI').mockImplementation();
+        });
+
+        test('should load the manifest and the sheet at the playhead instead of the legacy filmstrip', async () => {
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.getRepStatus).toBeCalledTimes(1);
+            expect(dash.getRepStatus).toBeCalledWith(filmstripV2);
+            expect(stubs.status.removeListener).toBeCalledWith('conversionpending', dash.resetLoadTimeout);
+            expect(stubs.apiGet).toBeCalledWith(
+                'https://dl/manifest.json',
+                expect.objectContaining({ signal: expect.any(AbortSignal), type: 'json' }),
+            );
+            expect(stubs.fetchBlobUrl).toBeCalledTimes(1);
+            expect(stubs.fetchBlobUrl).toBeCalledWith('https://dl/1.webp', { signal: expect.any(AbortSignal) });
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+            expect(dash.filmstripUrl).toBeUndefined();
+            expect(dash.filmstripInterval).toBeUndefined();
+            expect(stubs.renderUI).toBeCalled();
+        });
+
+        test('should only start loading once', () => {
+            dash.loadFilmStrip();
+            dash.loadFilmStrip();
+
+            expect(dash.getRepStatus).toBeCalledTimes(1);
+        });
+
+        test('should start loading when a file info refresh adds the rep after a first call without it', async () => {
+            dash.options.file.representations.entries = [{ representation: 'dash' }];
+            dash.loadFilmStrip();
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+        });
+
+        const unavailableSetups = {
+            conversion_error: () => stubs.status.getPromise.mockReturnValue(Promise.reject(new Error('error'))),
+            invalid_manifest: () => stubs.apiGet.mockResolvedValue({ ...manifest, version: 1 }),
+            load_failed: () => stubs.apiGet.mockRejectedValue(new Error('404')),
+            missing: () => {
+                dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            },
+        };
+
+        test.each(Object.keys(unavailableSetups))(
+            'should show no thumbnail and no legacy filmstrip when %s',
+            async reason => {
+                unavailableSetups[reason]();
+                dash.controls = { destroy: jest.fn(), render: jest.fn() };
+                stubs.renderUI.mockRestore();
+
+                dash.loadFilmStrip();
+                await flushPromises();
+                dash.renderUI();
+
+                expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_unavailable', { reason });
+                expect(dash.getRepStatus).not.toBeCalledWith(legacyFilmstrip);
+                expect(stubs.fetchBlobUrl).not.toBeCalled();
+                expect(dash.controls.render.mock.calls[0][0].props).toMatchObject({
+                    filmstripInterval: undefined,
+                    filmstripSheets: undefined,
+                    filmstripUrl: undefined,
+                });
+            },
+        );
+
+        test('should pass the loader to the controls once the manifest loads', async () => {
+            dash.controls = { destroy: jest.fn(), render: jest.fn() };
+            stubs.renderUI.mockRestore();
+            dash.isVideoPlayerV2 = true;
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            const { props } = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0];
+            expect(props.filmstripSheets).toBe(dash.filmstripV2Loader);
+            expect(props.onScrubberResize).toBe(dash.handleScrubberResize);
+        });
+
+        test('should render again when a sheet is ready', async () => {
+            stubs.fetchBlobUrl.mockResolvedValue('blob:1');
+
+            dash.loadFilmStrip();
+            dash.filmstripV2Loader.loadImage = () => Promise.resolve({ naturalHeight: 720, naturalWidth: 1280 });
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader.sheets.has(1)).toBe(true);
+            expect(stubs.renderUI).toBeCalledTimes(2);
+        });
+
+        test('should record the scrubber width and pixel ratio on the manifest and hover metrics', async () => {
+            dash.handleScrubberResize(800);
+
+            dash.loadFilmStrip();
+            await flushPromises();
+            dash.filmstripV2Loader.requestSheetAt(70);
+
+            const size = { device_pixel_ratio: window.devicePixelRatio, scrubber_width: 800 };
+            expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_manifest_loaded', expect.objectContaining(size));
+            expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_hovered', expect.objectContaining(size));
+        });
+
+        test.each`
+            name                     | setup
+            ${'the V2 controls off'} | ${() => dash.isVideoControlsV2Enabled.mockReturnValue(false)}
+            ${'React controls off'}  | ${() => dash.useReactControls.mockReturnValue(false)}
+            ${'the feature off'}     | ${() => dash.featureEnabled.mockReturnValue(false)}
+        `('should use the legacy filmstrip with $name', ({ setup }) => {
+            setup();
+
+            dash.loadFilmStrip();
+
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            expect(dash.getRepStatus).toBeCalledWith(legacyFilmstrip);
+        });
+
+        test('should destroy the loader with the viewer', async () => {
+            dash.loadFilmStrip();
+            await flushPromises();
+            const destroy = jest.spyOn(dash.filmstripV2Loader, 'destroy');
+
+            dash.destroy();
+
+            expect(destroy).toBeCalled();
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            dash = null;
+        });
+    });
+
     describe('loadTranscription()', () => {
         beforeEach(() => {
             jest.spyOn(dash, 'featureEnabled').mockImplementation(

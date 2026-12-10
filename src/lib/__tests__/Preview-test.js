@@ -2378,6 +2378,53 @@ describe('lib/Preview', () => {
             expect(stubs.loadFromServer).toHaveBeenCalled();
         });
 
+        test('should refresh from server when skipServerUpdate but video lacks the filmstrip_v2 rep', () => {
+            isFeatureEnabled.mockImplementation(
+                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
+            );
+            jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+            preview.options.skipServerUpdate = true;
+            preview.file = {
+                id: '123',
+                extension: 'avi',
+                representations: {
+                    entries: [{ representation: 'dash', content: { url_template: 'https://example.com/dash' } }],
+                },
+            };
+
+            preview.loadFromCache();
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(stubs.loadFromServer).toHaveBeenCalled();
+        });
+
+        test('should not refresh for filmstrip_v2 when skipServerUpdate and the rep is cached', () => {
+            isFeatureEnabled.mockImplementation(
+                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
+            );
+            jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+            preview.options.skipServerUpdate = true;
+            preview.file = {
+                id: '123',
+                extension: 'avi',
+                representations: {
+                    entries: [
+                        { representation: 'dash', content: { url_template: 'https://example.com/dash' } },
+                        {
+                            representation: 'filmstrip_v2',
+                            content: { url_template: 'https://example.com/{+asset_path}' },
+                        },
+                    ],
+                },
+            };
+
+            preview.loadFromCache();
+
+            expect(stubs.loadFromServer).not.toHaveBeenCalled();
+        });
+
         test('should load the viewer immediately when skipServerUpdate but video lacks playable reps', () => {
             isFeatureEnabled.mockImplementation((_, name) => name === AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES);
             jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
@@ -2742,6 +2789,41 @@ describe('lib/Preview', () => {
 
             expect(preview.viewer.options.file).toBe(stubs.file);
             expect(loadTranscription).toHaveBeenCalled();
+            expect(stubs.loadViewer).not.toHaveBeenCalled();
+        });
+
+        test('should update viewer and load the filmstrip when cache lacked filmstrip_v2 and viewer is loaded', () => {
+            jest.spyOn(Browser, 'canPlayDash').mockReturnValue(true);
+            isFeatureEnabled.mockImplementation(
+                (_, name) => name === 'useFilmstripV2.enabled' || name === 'videoPlayerV2.enabled',
+            );
+            jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
+            preview.file.extension = 'avi';
+            stubs.getCachedFile.mockReturnValue({
+                file_version: { sha1: 2 },
+                representations: {
+                    entries: [{ representation: 'dash', content: { url_template: 'https://example.com/dash' } }],
+                },
+            });
+            stubs.file.representations.entries = [
+                { representation: 'dash', content: { url_template: 'https://example.com/dash' } },
+                { representation: 'filmstrip_v2', content: { url_template: 'https://example.com/{+asset_path}' } },
+            ];
+            const loadFilmStrip = jest.fn();
+            const loadTranscription = jest.fn();
+            preview.viewer = {
+                options: { file: {} },
+                player: {},
+                isLoaded: () => true,
+                loadFilmStrip,
+                loadTranscription,
+            };
+
+            preview.handleFileInfoResponse(stubs.file);
+
+            expect(preview.viewer.options.file).toBe(stubs.file);
+            expect(loadFilmStrip).toHaveBeenCalled();
+            expect(loadTranscription).not.toHaveBeenCalled();
             expect(stubs.loadViewer).not.toHaveBeenCalled();
         });
 
@@ -4291,12 +4373,12 @@ describe('lib/Preview', () => {
             expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
         });
 
-        test('should add the filmstrip_v2 hint and keep filmstrip when filmstrip v2 and video player v2 are enabled', () => {
+        test('should request filmstrip_v2 instead of filmstrip when filmstrip v2 and video player v2 are enabled', () => {
             stubs.canPlayDash.mockReturnValue(true);
             isFeatureEnabled.mockImplementation(
                 (_, feature) => feature === 'useFilmstripV2.enabled' || feature === 'videoPlayerV2.enabled',
             );
-            stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip][filmstrip_v2]';
+            stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip_v2]';
 
             preview.getRequestHeaders();
             expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
@@ -4306,7 +4388,7 @@ describe('lib/Preview', () => {
             name                                      | enabledFeatures
             ${'filmstrip v2 without video player v2'} | ${['useFilmstripV2.enabled']}
             ${'video player v2 without filmstrip v2'} | ${['videoPlayerV2.enabled']}
-        `('should not add the filmstrip_v2 hint with $name', ({ enabledFeatures }) => {
+        `('should keep the filmstrip hint with $name', ({ enabledFeatures }) => {
             stubs.canPlayDash.mockReturnValue(true);
             isFeatureEnabled.mockImplementation((_, feature) => enabledFeatures.includes(feature));
             stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip]';
@@ -4315,7 +4397,7 @@ describe('lib/Preview', () => {
             expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
         });
 
-        test('should not add the filmstrip_v2 hint without dash', () => {
+        test('should not request either filmstrip without dash', () => {
             isFeatureEnabled.mockImplementation(
                 (_, feature) => feature === 'useFilmstripV2.enabled' || feature === 'videoPlayerV2.enabled',
             );

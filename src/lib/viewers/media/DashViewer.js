@@ -5,6 +5,7 @@ import {
     MEDIA_STATIC_ASSETS_VERSION,
     PRELOAD_REP_NAME,
     SUBTITLES_OFF,
+    USE_FILMSTRIP_V2,
 } from '../../constants';
 import { ERROR_CODE, MEDIA_METRIC, MEDIA_METRIC_EVENTS, VIEWER_EVENT } from '../../events';
 import { getRepresentation } from '../../file';
@@ -22,6 +23,7 @@ import VideoGuidesOverlay from '../controls/media/VideoGuidesOverlay';
 import VideoBaseViewer from './VideoBaseViewer';
 import PrefetchedFrameVideo from './PrefetchedFrameVideo';
 import VideoSeekPreview from './VideoSeekPreview';
+import FilmstripV2Loader, { FILMSTRIP_V2_METRIC, FILMSTRIP_V2_REP } from './filmstripV2';
 import { isTimeBuffered } from '../controls/media/utils';
 import { clearPrefetchedSegments, prefetchSegmentsAt } from './DashSegmentPrefetcher';
 
@@ -43,6 +45,8 @@ const VIDEO_SEEK_IMPROVEMENTS_ENABLED = 'videoSeekImprovements.enabled';
 const SEEK_PREVIEW_SPINNER_DELAY_MS = 1000;
 // Debounce so a moving pointer prefetches only where it stops
 const PREFETCH_DELAY_MS = 100;
+// Metrics that record the scrubber size, to judge how many frames per second a scrubber can show
+const FILMSTRIP_V2_SIZED_METRICS = [FILMSTRIP_V2_METRIC.hovered, FILMSTRIP_V2_METRIC.manifestLoaded];
 
 class DashViewer extends VideoBaseViewer {
     /** @property {Object} - shakaExtern.TextDisplayer that displays auto-generated captions, if available */
@@ -65,6 +69,12 @@ class DashViewer extends VideoBaseViewer {
 
     /** @property {Promise|undefined} - Pending filmstrip load, set once loading starts */
     filmstripPromise;
+
+    /** @property {FilmstripV2Loader|undefined} - Loads filmstrip_v2 sheets, set once loading starts */
+    filmstripV2Loader;
+
+    /** @property {number|undefined} - Width of the V2 scrubber in CSS pixels, once it has rendered */
+    scrubberWidth;
 
     /** @property {VideoSeekPreview|undefined} - Shows the filmstrip frame until the seek target paints */
     seekPreview;
@@ -109,6 +119,7 @@ class DashViewer extends VideoBaseViewer {
         this.handleAudioTrack = this.handleAudioTrack.bind(this);
         this.handleBuffering = this.handleBuffering.bind(this);
         this.handleQuality = this.handleQuality.bind(this);
+        this.handleScrubberResize = this.handleScrubberResize.bind(this);
         this.handleScrub = this.handleScrub.bind(this);
         this.handleScrubEnd = this.handleScrubEnd.bind(this);
         this.handleScrubStart = this.handleScrubStart.bind(this);
@@ -187,6 +198,11 @@ class DashViewer extends VideoBaseViewer {
         // Release blob: URL allocated for the filmstrip
         if (this.filmstripUrl && this.filmstripUrl.startsWith('blob:')) {
             URL.revokeObjectURL(this.filmstripUrl);
+        }
+
+        if (this.filmstripV2Loader) {
+            this.filmstripV2Loader.destroy();
+            this.filmstripV2Loader = undefined;
         }
 
         if (this.transcriptionStatus) {
@@ -1019,6 +1035,11 @@ class DashViewer extends VideoBaseViewer {
      * @return {void}
      */
     loadFilmStrip() {
+        if (this.isFilmstripV2Enabled()) {
+            this.loadFilmstripV2();
+            return;
+        }
+
         const filmstrip = getRepresentation(this.options.file, 'filmstrip');
         const filmstripInterval = filmstrip && filmstrip.metadata && filmstrip.metadata.interval;
 
@@ -1059,6 +1080,87 @@ class DashViewer extends VideoBaseViewer {
                     console.warn('Filmstrip load failed', err); // eslint-disable-line no-console
                 });
         }
+    }
+
+    /**
+     * Whether the V2 controls read thumbnails from filmstrip_v2. Preview requests only filmstrip_v2, not the
+     * legacy filmstrip, when this is on, so there is no fallback.
+     *
+     * @private
+     * @return {boolean}
+     */
+    isFilmstripV2Enabled() {
+        return this.featureEnabled(USE_FILMSTRIP_V2) && this.useReactControls() && this.isVideoControlsV2Enabled();
+    }
+
+    /**
+     * Loads the filmstrip_v2 manifest once the rep converts, then the sheet at the playhead. Other sheets load as
+     * the hover card asks for them. A no-op once started, so a file info refresh that adds the rep can call it again.
+     *
+     * @private
+     * @return {void}
+     */
+    loadFilmstripV2() {
+        if (this.filmstripV2Loader) {
+            return;
+        }
+
+        const filmstrip = getRepresentation(this.options.file, FILMSTRIP_V2_REP);
+        const template = filmstrip?.content?.url_template;
+
+        if (!template) {
+            this.emitMetric(FILMSTRIP_V2_METRIC.unavailable, { reason: 'missing' });
+            return;
+        }
+
+        this.filmstripStatus = this.getRepStatus(filmstrip);
+        // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
+        this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
+
+        const loader = new FilmstripV2Loader({
+            createUrl: asset => this.createContentUrlV2(template, asset),
+            fetchBlobUrl: (url, signal) => this.fetchContentAsBlobUrl(url, { signal }),
+            fetchJson: (url, signal) => this.api.get(url, { headers: this.appendAuthHeader(), signal, type: 'json' }),
+            onMetric: (event, data) =>
+                this.emitMetric(
+                    event,
+                    FILMSTRIP_V2_SIZED_METRICS.includes(event) ? { ...data, ...this.getScrubberSize() } : data,
+                ),
+            onSheetReady: () => this.renderUI(),
+            repReady: this.filmstripStatus.getPromise(),
+        });
+        this.filmstripV2Loader = loader;
+
+        this.filmstripPromise = loader
+            .load()
+            .then(manifest => {
+                if (!manifest || this.isDestroyed() || this.filmstripV2Loader !== loader) {
+                    return;
+                }
+
+                loader.requestSheetAt(this.mediaEl.currentTime, { immediate: true });
+                this.renderUI();
+            })
+            .catch(err => {
+                console.warn('FilmstripV2 load failed', err); // eslint-disable-line no-console
+            });
+    }
+
+    /**
+     * @private
+     * @return {Object} the scrubber width in CSS pixels, if rendered, and the screen's pixel density
+     */
+    getScrubberSize() {
+        return { device_pixel_ratio: window.devicePixelRatio, scrubber_width: this.scrubberWidth };
+    }
+
+    /**
+     * @private
+     * @param {number} width - Width of the V2 scrubber in CSS pixels
+     * @return {void}
+     */
+    handleScrubberResize(width) {
+        this.scrubberWidth = width;
     }
 
     /**
@@ -1586,6 +1688,7 @@ class DashViewer extends VideoBaseViewer {
             durationTime: this.mediaEl.duration,
             experiences: this.experiences,
             filmstripInterval: this.filmstripInterval,
+            filmstripSheets: this.filmstripV2Loader?.manifest ? this.filmstripV2Loader : undefined,
             filmstripUrl: this.filmstripUrl,
             fps: this.getFps(),
             guide: this.selectedGuide,
@@ -1639,6 +1742,7 @@ class DashViewer extends VideoBaseViewer {
                     {...sharedProps}
                     {...this.getVideoControlsV2Props()}
                     onPlayNextChange={this.setPlayNext}
+                    onScrubberResize={this.handleScrubberResize}
                     playNext={this.isPlayNextEnabled()}
                     isBlueprintEnabled={this.isBlueprintMediaControlsEnabled()}
                 />,

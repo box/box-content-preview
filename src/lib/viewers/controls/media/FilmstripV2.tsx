@@ -2,6 +2,7 @@ import React from 'react';
 import classNames from 'classnames';
 import { Text } from '@box/blueprint-web';
 import formatTimecode from '../../media/formatTimecode';
+import type { FilmstripSheetSource } from '../../media/filmstripV2';
 import { formatTime } from './DurationLabels';
 import './FilmstripV2.scss';
 
@@ -21,6 +22,8 @@ export type Props = {
     isShown?: boolean;
     position?: number;
     positionMax?: number;
+    /** filmstrip_v2 sheets; replaces imageUrl and interval when set */
+    sheets?: FilmstripSheetSource;
     time?: number;
 };
 
@@ -34,10 +37,13 @@ export default function FilmstripV2({
     isShown,
     position = 0,
     positionMax = 0,
+    sheets,
     time = 0,
 }: Props): JSX.Element | null {
     const [isLoading, setIsLoading] = React.useState(true);
     const [imageWidth, setImageWidth] = React.useState<number>(0);
+    const tile = sheets?.getTile(time);
+    const tileScale = tile ? FILMSTRIP_DISPLAY_HEIGHT / tile.height : 1;
 
     const frameNumber = Math.floor(time / interval); // Current frame based on current time
     const frameRow = Math.floor(frameNumber / FILMSTRIP_FRAMES_PER_ROW); // Row number if there is more than one row
@@ -49,9 +55,22 @@ export default function FilmstripV2({
     const frameBackgroundTop = -(frameRow * FILMSTRIP_SOURCE_FRAME_HEIGHT); // Row position in its filmstrip
 
     const timeLabel = fps ? formatTimecode(time, fps) : formatTime(time);
-    const displayWidth = Math.floor(sourceFrameWidth * FILMSTRIP_DISPLAY_SCALE) || FILMSTRIP_DISPLAY_WIDTH;
+    // Keeps the card the same width while a sheet loads
+    const sheetDisplayWidth =
+        (tile && Math.floor(tile.width * tileScale)) ||
+        Math.floor(aspectRatio * FILMSTRIP_DISPLAY_HEIGHT) ||
+        FILMSTRIP_DISPLAY_WIDTH;
+    const displayWidth = sheets
+        ? sheetDisplayWidth
+        : Math.floor(sourceFrameWidth * FILMSTRIP_DISPLAY_SCALE) || FILMSTRIP_DISPLAY_WIDTH;
     const cardWidth = displayWidth + 24;
     const filmstripLeft = Math.min(Math.max(0, position - cardWidth / 2), positionMax - cardWidth);
+
+    React.useEffect((): void => {
+        if (isShown && sheets) {
+            sheets.requestSheetAt(time);
+        }
+    }, [isShown, sheets, time]);
 
     React.useEffect((): void => {
         if (!imageUrl) return;
@@ -78,7 +97,21 @@ export default function FilmstripV2({
                     width: displayWidth,
                 }}
             >
-                {!!imageUrl && (
+                {!!tile && (
+                    <div
+                        className="bp-FilmstripV2-frameImage"
+                        data-testid="bp-FilmstripV2-frameImage"
+                        style={{
+                            backgroundImage: `url('${tile.url}')`,
+                            backgroundPositionX: -tile.x,
+                            backgroundPositionY: -tile.y,
+                            height: tile.height,
+                            transform: `scale(${tileScale})`,
+                            width: tile.width,
+                        }}
+                    />
+                )}
+                {!sheets && !!imageUrl && (
                     <div
                         className="bp-FilmstripV2-frameImage"
                         data-testid="bp-FilmstripV2-frameImage"
@@ -92,7 +125,7 @@ export default function FilmstripV2({
                         }}
                     />
                 )}
-                {isLoading && (
+                {(sheets ? !tile : isLoading) && (
                     <div className="bp-crawler" data-testid="bp-FilmstripV2-crawler">
                         <div />
                         <div />
