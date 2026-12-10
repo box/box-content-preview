@@ -90,6 +90,11 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             expect(validateManifest({ ...MANIFEST, [field]: value })).toBeUndefined();
         });
 
+        test('should reject a manifest with more sheets than its frames fill', () => {
+            expect(validateManifest({ ...MANIFEST, duration: 63.99999, sheets: 2 })).toBeUndefined();
+            expect(validateManifest({ ...MANIFEST, duration: 64, sheets: 2 })).toBeDefined();
+        });
+
         test('should reject a payload that is not an object', () => {
             expect(validateManifest(null)).toBeUndefined();
             expect(validateManifest('manifest')).toBeUndefined();
@@ -344,6 +349,20 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             expect(fetchBlobUrl).toHaveBeenCalledTimes(3);
         });
 
+        test('should reuse a decoded sheet instead of decoding it again', async () => {
+            const loadImage = jest.fn(() => Promise.resolve(createImage()));
+            const { loader } = createLoader({ loadImage, maxDecodedBytes: 2 * SHEET_BYTES });
+            await loader.load();
+
+            await loader.loadSheet(1);
+            await loader.loadSheet(1);
+            await loader.loadSheet(2);
+
+            expect(loadImage).toHaveBeenCalledTimes(2);
+            expect(loader.decodedBytes).toBe(2 * SHEET_BYTES);
+            expect(Array.from(loader.sheets.keys())).toEqual([1, 2]);
+        });
+
         test('should keep the newest sheet decoded even when it alone is over budget', async () => {
             const { loader } = createLoader({ maxDecodedBytes: 1 });
             await loader.load();
@@ -450,6 +469,8 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
     describe('preload', () => {
         // Five sheets
         const FIVE_SHEETS = { ...MANIFEST, duration: 300, sheets: 5 };
+        // Keeps a hover's own sheet request from firing during the test, so only the preload downloads
+        const HOVER_WITHOUT_FETCH = { debounceMs: 60_000 };
         const sheetOf = (url: string): number => Number(/(\d+)\.webp/.exec(url)?.[1]);
 
         const createTrackedFetch = () => {
@@ -596,7 +617,11 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
                 downloads.push({ resolve: download.resolve, url });
                 return download.promise;
             });
-            const { loader } = createLoader({ fetchBlobUrl, fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            const { loader } = createLoader({
+                ...HOVER_WITHOUT_FETCH,
+                fetchBlobUrl,
+                fetchJson: () => Promise.resolve(FIVE_SHEETS),
+            });
             await loader.load();
 
             loader.startPreload(0);
@@ -610,6 +635,7 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             await flush();
 
             expect(sheetOf(downloads[2].url)).toBe(4);
+            loader.destroy();
         });
 
         test('should sort from the playhead again when the preload resumes after a hover', async () => {
@@ -619,7 +645,11 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
                 downloads.push({ resolve: download.resolve, url });
                 return download.promise;
             });
-            const { loader } = createLoader({ fetchBlobUrl, fetchJson: () => Promise.resolve(FIVE_SHEETS) });
+            const { loader } = createLoader({
+                ...HOVER_WITHOUT_FETCH,
+                fetchBlobUrl,
+                fetchJson: () => Promise.resolve(FIVE_SHEETS),
+            });
             await loader.load();
 
             loader.startPreload(0);
@@ -630,6 +660,7 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             loader.startPreload(0);
 
             expect(sheetOf(downloads[1].url)).toBe(2);
+            loader.destroy();
         });
 
         test('should stop starting downloads when paused and resume from the new time', async () => {

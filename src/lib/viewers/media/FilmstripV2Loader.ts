@@ -91,6 +91,15 @@ const isPositive = (value: unknown): value is number =>
 
 const isPositiveInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 
+/** Frames on a 1-based sheet. The last sheet stops where the video does. */
+function getFramesOnSheet(manifest: FilmstripV2Manifest, sheet: number): number {
+    const sheetStart = (sheet - 1) * manifest.sheet_duration;
+    return Math.min(
+        manifest.frames_per_sheet,
+        Math.floor((manifest.duration - sheetStart) / manifest.interval + EPSILON) + 1,
+    );
+}
+
 export function validateManifest(raw: unknown): FilmstripV2Manifest | undefined {
     if (!raw || typeof raw !== 'object') {
         return undefined;
@@ -104,12 +113,15 @@ export function validateManifest(raw: unknown): FilmstripV2Manifest | undefined 
         return undefined;
     }
 
-    return {
+    const result = {
         ...(manifest as FilmstripV2Manifest),
         frames_per_sheet: isPositiveInteger(manifest.frames_per_sheet)
             ? manifest.frames_per_sheet
             : (manifest.columns as number) * (manifest.rows as number),
     };
+
+    // A last sheet with no frames on it would give the end of the video a tile off the sheet
+    return getFramesOnSheet(result, result.sheets) > 0 ? result : undefined;
 }
 
 const clampTime = (manifest: FilmstripV2Manifest, time: number): number =>
@@ -119,15 +131,6 @@ const clampTime = (manifest: FilmstripV2Manifest, time: number): number =>
 export function getSheetForTime(manifest: FilmstripV2Manifest, time: number): number {
     const sheet = Math.floor(clampTime(manifest, time) / manifest.sheet_duration + EPSILON) + 1;
     return Math.min(Math.max(sheet, 1), manifest.sheets);
-}
-
-/** Frames on a 1-based sheet. The last sheet stops where the video does. */
-function getFramesOnSheet(manifest: FilmstripV2Manifest, sheet: number): number {
-    const sheetStart = (sheet - 1) * manifest.sheet_duration;
-    return Math.min(
-        manifest.frames_per_sheet,
-        Math.floor((manifest.duration - sheetStart) / manifest.interval + EPSILON) + 1,
-    );
 }
 
 /** Whether a sheet image is big enough to hold every tile the manifest places on it */
@@ -578,6 +581,12 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
     /** Downloads the sheet if needed, then decodes it */
     loadSheet(sheetNumber: number): Promise<Sheet | undefined> {
+        const decoded = this.sheets.get(sheetNumber);
+        if (decoded) {
+            this.touchSheet(sheetNumber, decoded);
+            return Promise.resolve(decoded);
+        }
+
         const pending = this.pendingSheets.get(sheetNumber);
         if (pending) {
             return pending;
