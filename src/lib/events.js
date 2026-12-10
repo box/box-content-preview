@@ -67,6 +67,7 @@ export const LOAD_METRIC = {
     downloadResponseTime: 'download_response_time', // Time it took for TTFB when requesting a rep.
     fileInfoTime: 'file_info_time', // Round trip time from file info request to received file info.
     firstRenderTime: 'first_render_time', // Time from preview start to first visual content
+    polledPreloadRenderTime: 'polled_preload_render_time', // Time from viewer load to the first render of a webp preload whose rep finished converting while polled.
     preloadTime: 'preload_time', // How long it takes to preload the document.
     previewLoadEvent: 'load', // Event name for preview_metric events related to loading times.
     previewLoadTime: 'preview_loading', // Total preview load time. Maps to "value" of load event
