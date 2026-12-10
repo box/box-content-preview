@@ -4,6 +4,7 @@ import AnnotationControlsFSM, { AnnotationInput, AnnotationMode, AnnotationState
 import ImageBaseViewer from './ImageBaseViewer';
 import ImageControls from './ImageControls';
 import ImageControlsV2 from './ImageControlsV2';
+import { holdImage, revealImage } from './imageNavigationTransition';
 import {
     ANNOTATOR_EVENT,
     BLUEPRINT_MIGRATION_CONTROLS_BAR,
@@ -90,8 +91,20 @@ class ImageViewer extends ImageBaseViewer {
             this.removeListener('zoom', this.handleZoomEvent);
         }
 
+        // The transition revokes a held image's blob URL once it is off screen.
+        const isHeld =
+            !!this.imageEl &&
+            this.isNavigationTransitionEnabled() &&
+            holdImage({
+                fileId: getProp(this.options, 'file.id'),
+                hostEl: this.getNavigationTransitionHostEl(),
+                imageEl: this.imageEl,
+                isRotated: this.currentRotationAngle % 360 !== 0,
+                viewerEl: this.wrapperEl,
+            });
+
         // Blob URLs stay allocated until revoked.
-        if (this.imageEl && this.imageEl.src && this.imageEl.src.startsWith('blob:')) {
+        if (!isHeld && this.imageEl && this.imageEl.src && this.imageEl.src.startsWith('blob:')) {
             URL.revokeObjectURL(this.imageEl.src);
         }
 
@@ -188,6 +201,15 @@ class ImageViewer extends ImageBaseViewer {
      */
     isNavigationTransitionEnabled() {
         return this.featureEnabled(IMAGE_NAVIGATION_TRANSITION);
+    }
+
+    /**
+     * The element .bp-container was set up in, which the next Preview in the same pane reuses.
+     *
+     * @return {HTMLElement|undefined}
+     */
+    getNavigationTransitionHostEl() {
+        return this.rootEl?.parentElement?.parentElement;
     }
 
     /**
@@ -610,6 +632,18 @@ class ImageViewer extends ImageBaseViewer {
         }
         this.hidePreviewMask();
         this.emitFirstRenderMetric();
+
+        if (this.isNavigationTransitionEnabled()) {
+            this.once(VIEWER_EVENT.load, () =>
+                revealImage({
+                    collection: this.options.collection,
+                    fileId: getProp(this.options, 'file.id'),
+                    hostEl: this.getNavigationTransitionHostEl(),
+                    imageEl: this.imageEl,
+                    viewerEl: this.wrapperEl,
+                }),
+            );
+        }
 
         return super.finishLoading();
     }

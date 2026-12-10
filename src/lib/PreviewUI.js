@@ -13,6 +13,7 @@ import {
     CLASS_BOX_PREVIEW_HEADER,
     CLASS_BOX_PREVIEW_THEME_DARK,
     CLASS_HIDDEN,
+    CLASS_IMAGE_NAVIGATION_TRANSITION,
     CLASS_PREVIEW_LOADED,
     SELECTOR_BOX_PREVIEW_BTN_DOWNLOAD,
     SELECTOR_BOX_PREVIEW_BTN_PRINT,
@@ -86,7 +87,9 @@ class PreviewUI {
         }
 
         if (this.container) {
-            this.container.innerHTML = '';
+            // An image held from the previous file stays until the next image viewer takes over.
+            const heldImage = this.container.querySelector(`:scope > .${CLASS_IMAGE_NAVIGATION_TRANSITION}`);
+            this.container.replaceChildren(...(heldImage ? [heldImage] : []));
         }
 
         // Remove keyboard events

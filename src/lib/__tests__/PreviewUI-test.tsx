@@ -60,6 +60,25 @@ describe('lib/PreviewUI', () => {
             expect(resultEl.querySelector(constants.SELECTOR_BOX_PREVIEW_ICON)).not.toBeInTheDocument();
         });
 
+        test('should replace the previous shell but keep an image held from the previous file', () => {
+            const previousShell = setup();
+            const heldImage = document.createElement('div');
+            heldImage.className = constants.CLASS_IMAGE_NAVIGATION_TRANSITION;
+            containerEl.appendChild(heldImage);
+
+            const resultEl = new PreviewUI().setup(
+                { container: containerEl },
+                keydown,
+                navigateLeft,
+                navigateRight,
+                mousemove,
+            );
+
+            expect(containerEl).not.toContainElement(previousShell);
+            expect(containerEl).toContainElement(resultEl);
+            expect(heldImage.parentElement).toBe(containerEl);
+        });
+
         test('should show the custom logo if logoUrl is set', () => {
             const url = 'http://someurl.com/';
 

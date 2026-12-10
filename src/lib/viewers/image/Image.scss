@@ -54,6 +54,21 @@
     }
 }
 
+// A sibling of .bp-container, kept on top while the next Preview sets up.
+.bp-image-navigation-transition {
+    pointer-events: none;
+    isolation: isolate;
+    position: fixed;
+    z-index: 1;
+
+    img {
+        position: absolute;
+        max-width: none;
+        max-height: none;
+        mix-blend-mode: plus-lighter;
+    }
+}
+
 .bp-prefetched-image {
     position: absolute;
     width: 1px;

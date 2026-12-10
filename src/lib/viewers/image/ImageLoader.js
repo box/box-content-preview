@@ -1,14 +1,14 @@
 import AssetLoader from '../AssetLoader';
 import ImageViewer from './ImageViewer';
 import MultiImageViewer from './MultiImageViewer';
-import { ORIGINAL_REP_NAME } from '../../constants';
+import { IMAGE_VIEWER_NAME, ORIGINAL_REP_NAME } from '../../constants';
 
 // Order of the viewers matters. Prefer original before others. Go from specific to general.
 // For example, a gif file can be previewed both natively (majority use case) using the original
 // representation but can fallback to using the png representation (for watermarked versions).
 const VIEWERS = [
     {
-        NAME: 'Image',
+        NAME: IMAGE_VIEWER_NAME,
         CONSTRUCTOR: ImageViewer,
         REP: ORIGINAL_REP_NAME,
         EXT: ['svg', 'gif'],
@@ -28,14 +28,14 @@ const VIEWERS = [
         ASSET: '{page}.jpg',
     },
     {
-        NAME: 'Image',
+        NAME: IMAGE_VIEWER_NAME,
         CONSTRUCTOR: ImageViewer,
         REP: 'jpg',
         EXT: ['jpeg', 'jpg', 'cr2', 'cr3', 'crw', 'dng', 'nef', 'raf', 'raw'],
         ASSET: '1.jpg',
     },
     {
-        NAME: 'Image',
+        NAME: IMAGE_VIEWER_NAME,
         CONSTRUCTOR: ImageViewer,
         REP: 'png',
         EXT: ['ai', 'avif', 'bmp', 'dcm', 'eps', 'gif', 'heic', 'png', 'ps', 'psd', 'tga', 'tif', 'tiff', 'webp'],
