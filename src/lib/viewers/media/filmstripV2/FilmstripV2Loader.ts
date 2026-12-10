@@ -1,17 +1,6 @@
-import { isPositiveFinite } from './waveform/validateWaveformPayload';
-
-export const FILMSTRIP_V2_REP = 'filmstrip_v2';
-
-export const FILMSTRIP_V2_METRIC = {
-    hovered: 'filmstrip_v2_hovered',
-    manifestLoaded: 'filmstrip_v2_manifest_loaded',
-    preloadDone: 'filmstrip_v2_preload_done',
-    sheetFailed: 'filmstrip_v2_sheet_failed',
-    sheetLoaded: 'filmstrip_v2_sheet_loaded',
-    unavailable: 'filmstrip_v2_unavailable',
-};
-
-export type FilmstripV2UnavailableReason = 'conversion_error' | 'invalid_manifest' | 'load_failed' | 'missing';
+import { FILMSTRIP_V2_METRIC } from './constants';
+import { getSheetForTime, getTileRect, isSheetComplete, MANIFEST_ASSET, validateManifest } from './manifest';
+import type { FilmstripSheetSource, FilmstripV2Manifest, FilmstripV2Tile, FilmstripV2UnavailableReason } from './types';
 
 const BYTES_PER_PIXEL = 4;
 const DEFAULT_DEBOUNCE_MS = 100;
@@ -20,39 +9,6 @@ const DEFAULT_MAX_DECODED_BYTES = 24 * 1024 * 1024;
 const DEFAULT_PRELOAD_CONCURRENCY = 1;
 // About 2 hours of video at 64 s per sheet
 const DEFAULT_PRELOAD_MAX_SHEETS = 120;
-// Absorbs float error so e.g. 0.3 / 0.1 lands on frame 3, not 2
-const EPSILON = 1e-6;
-const MANIFEST_ASSET = 'manifest.json';
-const MANIFEST_VERSION = 2;
-
-export type FilmstripV2Manifest = {
-    columns: number;
-    duration: number;
-    frame_height: number;
-    frames_per_sheet: number;
-    interval: number;
-    rows: number;
-    sheet_duration: number;
-    sheets: number;
-    version: number;
-};
-
-export type FilmstripV2Tile = {
-    height: number;
-    /** Decoded sprite sheet */
-    image: HTMLImageElement;
-    /** Blob URL of the sheet */
-    url: string;
-    width: number;
-    x: number;
-    y: number;
-};
-
-/** What the hover card and the seek overlay read tiles from */
-export type FilmstripSheetSource = {
-    getTile: (time: number) => FilmstripV2Tile | undefined;
-    requestSheetAt: (time: number, options?: { immediate?: boolean }) => void;
-};
 
 export type Options = {
     /** Builds the content URL for one asset of the rep */
@@ -75,97 +31,6 @@ export type Options = {
 };
 
 type Sheet = { bytes: number; image: HTMLImageElement; url: string };
-
-type NetworkInformation = { effectiveType?: string; saveData?: boolean };
-
-const SLOW_CONNECTION_TYPES = ['slow-2g', '2g', '3g'];
-
-/** Whether the browser reports Data Saver or a slow connection, where preloading would compete with the video */
-export function isConstrainedConnection(
-    connection: NetworkInformation | undefined = (navigator as Navigator & { connection?: NetworkInformation })
-        .connection,
-): boolean {
-    return !!connection && (!!connection.saveData || SLOW_CONNECTION_TYPES.includes(connection.effectiveType ?? ''));
-}
-
-const isPositiveInteger = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
-
-/** Frames on a 1-based sheet. The last sheet stops where the video does. */
-function getFramesOnSheet(manifest: FilmstripV2Manifest, sheet: number): number {
-    const sheetStart = (sheet - 1) * manifest.sheet_duration;
-    return Math.min(
-        manifest.frames_per_sheet,
-        Math.floor((manifest.duration - sheetStart) / manifest.interval + EPSILON) + 1,
-    );
-}
-
-export function validateManifest(raw: unknown): FilmstripV2Manifest | undefined {
-    if (!raw || typeof raw !== 'object') {
-        return undefined;
-    }
-
-    const manifest = raw as Partial<FilmstripV2Manifest>;
-    const counts = [manifest.columns, manifest.frame_height, manifest.rows, manifest.sheets];
-    const durations = [manifest.duration, manifest.interval, manifest.sheet_duration];
-
-    if (
-        manifest.version !== MANIFEST_VERSION ||
-        !counts.every(isPositiveInteger) ||
-        !durations.every(isPositiveFinite)
-    ) {
-        return undefined;
-    }
-
-    const result = {
-        ...(manifest as FilmstripV2Manifest),
-        frames_per_sheet: isPositiveInteger(manifest.frames_per_sheet)
-            ? manifest.frames_per_sheet
-            : (manifest.columns as number) * (manifest.rows as number),
-    };
-
-    // A last sheet with no frames on it would give the end of the video a tile off the sheet
-    return getFramesOnSheet(result, result.sheets) > 0 ? result : undefined;
-}
-
-const clampTime = (manifest: FilmstripV2Manifest, time: number): number =>
-    Math.min(Math.max(Number.isFinite(time) ? time : 0, 0), manifest.duration);
-
-/** 1-based sheet holding the frame for a time */
-export function getSheetForTime(manifest: FilmstripV2Manifest, time: number): number {
-    const sheet = Math.floor(clampTime(manifest, time) / manifest.sheet_duration + EPSILON) + 1;
-    return Math.min(Math.max(sheet, 1), manifest.sheets);
-}
-
-/** Whether a sheet image is big enough to hold every tile the manifest places on it */
-export function isSheetComplete(manifest: FilmstripV2Manifest, sheet: number, width: number, height: number): boolean {
-    const rows = Math.ceil(getFramesOnSheet(manifest, sheet) / manifest.columns);
-    return width >= manifest.columns && height >= rows * manifest.frame_height;
-}
-
-/** Tile position on its sheet, following the onboarding spec's lookup formula */
-export function getTileRect(
-    manifest: FilmstripV2Manifest,
-    time: number,
-    sheetWidth: number,
-): { height: number; sheet: number; width: number; x: number; y: number } {
-    const { columns, frame_height: height, interval } = manifest;
-    const sheet = getSheetForTime(manifest, time);
-    const sheetStart = (sheet - 1) * manifest.sheet_duration;
-    // A time just short of a sheet boundary rounds to the next sheet, which would make its index -1
-    const index = Math.min(
-        Math.max(0, Math.floor((clampTime(manifest, time) - sheetStart) / interval + EPSILON)),
-        getFramesOnSheet(manifest, sheet) - 1,
-    );
-    const width = Math.floor(sheetWidth / columns);
-
-    return {
-        height,
-        sheet,
-        width,
-        x: (index % columns) * width,
-        y: Math.floor(index / columns) * height,
-    };
-}
 
 function decodeImage(url: string): Promise<HTMLImageElement> {
     return new Promise((resolve, reject) => {

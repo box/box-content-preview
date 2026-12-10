@@ -1,12 +1,6 @@
-import FilmstripV2Loader, {
-    FILMSTRIP_V2_METRIC,
-    FilmstripV2Manifest,
-    getSheetForTime,
-    getTileRect,
-    isConstrainedConnection,
-    Options,
-    validateManifest,
-} from '../FilmstripV2Loader';
+import FilmstripV2Loader, { Options } from '../FilmstripV2Loader';
+import { FILMSTRIP_V2_METRIC } from '../constants';
+import type { FilmstripV2Manifest } from '../types';
 
 // 8x8 tiles at 1 fps (64 s per sheet), 160x90 tiles, 150 s of video over three sheets
 const MANIFEST: FilmstripV2Manifest = {
@@ -37,7 +31,7 @@ const deferred = <T>() => {
     return { promise, reject, resolve };
 };
 
-describe('lib/viewers/media/FilmstripV2Loader', () => {
+describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
     let revokeObjectURL: jest.Mock;
 
     beforeEach(() => {
@@ -66,78 +60,6 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             setTimeout(resolve, ms);
         });
     const flush = () => wait();
-
-    describe('validateManifest()', () => {
-        test('should accept a version 2 manifest', () => {
-            expect(validateManifest(MANIFEST)).toEqual(MANIFEST);
-        });
-
-        test('should derive frames_per_sheet when it is missing', () => {
-            const { frames_per_sheet: framesPerSheet, ...manifest } = MANIFEST;
-            expect(validateManifest(manifest)?.frames_per_sheet).toBe(64);
-        });
-
-        test.each`
-            field               | value
-            ${'version'}        | ${1}
-            ${'columns'}        | ${0}
-            ${'interval'}       | ${-1}
-            ${'sheet_duration'} | ${'64'}
-            ${'sheets'}         | ${undefined}
-            ${'sheets'}         | ${2.5}
-            ${'rows'}           | ${7.5}
-        `('should reject $field of $value', ({ field, value }) => {
-            expect(validateManifest({ ...MANIFEST, [field]: value })).toBeUndefined();
-        });
-
-        test('should reject a manifest with more sheets than its frames fill', () => {
-            expect(validateManifest({ ...MANIFEST, duration: 63.99999, sheets: 2 })).toBeUndefined();
-            expect(validateManifest({ ...MANIFEST, duration: 64, sheets: 2 })).toBeDefined();
-        });
-
-        test('should reject a payload that is not an object', () => {
-            expect(validateManifest(null)).toBeUndefined();
-            expect(validateManifest('manifest')).toBeUndefined();
-        });
-    });
-
-    describe('getTileRect()', () => {
-        test.each`
-            time    | sheet | x       | y
-            ${0}    | ${1}  | ${0}    | ${0}
-            ${9.5}  | ${1}  | ${160}  | ${90}
-            ${63.9} | ${1}  | ${1120} | ${630}
-            ${64}   | ${2}  | ${0}    | ${0}
-            ${130}  | ${3}  | ${320}  | ${0}
-        `('should place $time s on sheet $sheet at $x,$y', ({ time, sheet, x, y }) => {
-            expect(getTileRect(MANIFEST, time, SHEET_WIDTH)).toEqual({ height: 90, sheet, width: 160, x, y });
-        });
-
-        test('should clamp to the last frame of the short last sheet', () => {
-            // The last sheet starts at 128 s, so 150 s of video leaves 23 frames on it
-            expect(getTileRect(MANIFEST, 150, SHEET_WIDTH)).toMatchObject({ sheet: 3, x: 6 * 160, y: 2 * 90 });
-            expect(getTileRect(MANIFEST, 500, SHEET_WIDTH)).toMatchObject({ sheet: 3, x: 6 * 160, y: 2 * 90 });
-        });
-
-        test('should clamp a time before the start to the first frame', () => {
-            expect(getTileRect(MANIFEST, -5, SHEET_WIDTH)).toMatchObject({ sheet: 1, x: 0, y: 0 });
-        });
-
-        test('should keep a time at the end of an exactly full video on the last sheet', () => {
-            const manifest = { ...MANIFEST, duration: 128, sheets: 2 };
-            expect(getSheetForTime(manifest, 128)).toBe(2);
-            expect(getTileRect(manifest, 128, SHEET_WIDTH)).toMatchObject({ sheet: 2, x: 7 * 160, y: 7 * 90 });
-        });
-
-        test('should place a time just short of a sheet boundary on the first frame of the next sheet', () => {
-            expect(getTileRect(MANIFEST, 63.99999, SHEET_WIDTH)).toMatchObject({ sheet: 2, x: 0, y: 0 });
-        });
-
-        test('should not lose a frame to float error', () => {
-            const manifest = { ...MANIFEST, interval: 0.1, sheet_duration: 6.4 };
-            expect(getTileRect(manifest, 0.3, SHEET_WIDTH).x).toBe(3 * 160);
-        });
-    });
 
     describe('load()', () => {
         test('should load and keep the manifest', async () => {
@@ -779,19 +701,6 @@ describe('lib/viewers/media/FilmstripV2Loader', () => {
             expect(hovers).toEqual([
                 [FILMSTRIP_V2_METRIC.hovered, { duration: MANIFEST.duration, is_preload_done: false, sheets: 3 }],
             ]);
-        });
-    });
-
-    describe('isConstrainedConnection()', () => {
-        test.each`
-            connection                      | expected
-            ${undefined}                    | ${false}
-            ${{ effectiveType: '4g' }}      | ${false}
-            ${{ effectiveType: '3g' }}      | ${true}
-            ${{ effectiveType: 'slow-2g' }} | ${true}
-            ${{ saveData: true }}           | ${true}
-        `('should return $expected for $connection', ({ connection, expected }) => {
-            expect(isConstrainedConnection(connection)).toBe(expected);
         });
     });
 
