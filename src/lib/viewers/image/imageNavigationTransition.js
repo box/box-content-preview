@@ -93,6 +93,8 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         clearTimeout(held.timeout);
         held.fileId = fileId;
         held.isRapid = true;
+        // Drops a thumbnail still decoding for the file navigated away from.
+        held.thumbnailRequest = (held.thumbnailRequest || 0) + 1;
         const transition = held;
         transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
         return false;

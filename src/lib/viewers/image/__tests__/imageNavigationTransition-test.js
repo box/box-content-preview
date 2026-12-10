@@ -315,6 +315,21 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             expect(getOverlay().firstElementChild.src).toBe('http://localhost/thumbnail-4');
         });
 
+        test('should drop a thumbnail still decoding when navigating on to a file without one', async () => {
+            const previous = holdRapidly();
+
+            show('3');
+            holdImage({ fileId: '3', hostEl, ...createViewer({ src: 'blob:http://localhost/never-shown' }) });
+            await flushDecode();
+
+            expect(getOverlay().firstElementChild).toBe(previous.imageEl);
+
+            show('4');
+            await flushDecode();
+
+            expect(getOverlay().firstElementChild.src).toBe('http://localhost/thumbnail-4');
+        });
+
         test('should not replace the image once the loaded image is revealing', async () => {
             const previous = holdRapidly();
 
