@@ -17,6 +17,7 @@ import { appendQueryParams, getProp } from '../../util';
 import './Dash.scss';
 import { getVideoFps, isFpsAvailable } from './videoFps';
 import { Guide } from '../controls/media/MediaSettingsMenuGuides';
+import { TimeFormat } from '../controls/media/TimestampControl';
 import VideoControls from './VideoControls';
 import VideoControlsV2 from './VideoControlsV2';
 import VideoGuidesOverlay from '../controls/media/VideoGuidesOverlay';
@@ -41,6 +42,8 @@ const MANIFEST = 'manifest.mpd';
 const DEFAULT_VIDEO_WIDTH_PX = 854;
 const DEFAULT_VIDEO_HEIGHT_PX = 480;
 const SHAKA_CODE_ERROR_RECOVERABLE = 1;
+const ARROW_SHIFT_SKIP_SEC = 10;
+const ARROW_SHIFT_STEP_FRAMES = 5;
 const VIDEO_SEEK_IMPROVEMENTS_ENABLED = 'videoSeekImprovements.enabled';
 const SEEK_PREVIEW_SPINNER_DELAY_MS = 1000;
 // Debounce so a moving pointer prefetches only where it stops
@@ -1512,9 +1515,10 @@ class DashViewer extends VideoBaseViewer {
      *
      * @override
      * @param {string} key - Keydown key
+     * @param {KeyboardEvent} [event] - Original keydown event
      * @return {boolean} Consumed or not
      */
-    onKeydown(key) {
+    onKeydown(key, event) {
         if (key === 'Shift+I' && this.player) {
             this.toggleStats();
             return true;
@@ -1530,7 +1534,23 @@ class DashViewer extends VideoBaseViewer {
             return true;
         }
 
-        return super.onKeydown(key);
+        // decodeKeydown reports Cmd + Shift as Shift, so Cmd is read from the event
+        if (this.isAdvancedVideoPlayer && !event?.metaKey && /^(Shift\+)?Arrow(Left|Right)$/.test(key)) {
+            const isShift = key.startsWith('Shift+');
+            const direction = key.endsWith('Left') ? 'back' : 'forward';
+
+            if (this.isFrameTimeFormat()) {
+                this.frameStep(direction, isShift ? ARROW_SHIFT_STEP_FRAMES : 1);
+                return true;
+            }
+
+            if (isShift) {
+                this.quickSeek(direction === 'back' ? -ARROW_SHIFT_SKIP_SEC : ARROW_SHIFT_SKIP_SEC);
+                return true;
+            }
+        }
+
+        return super.onKeydown(key, event);
     }
 
     /**
@@ -1637,13 +1657,26 @@ class DashViewer extends VideoBaseViewer {
     }
 
     /**
-     * Steps one frame forward or backward. Pauses video if playing.
+     * Whether the time shows as timecode or frames, for a video with a known frame rate
+     *
+     * @return {boolean}
      */
-    frameStep(direction) {
+    isFrameTimeFormat() {
+        return this.getFps() !== undefined && this.getTimeFormat() !== TimeFormat.STANDARD;
+    }
+
+    /**
+     * Steps frames forward or backward. Pauses video if playing.
+     *
+     * @param {string} direction - 'forward' or 'back'
+     * @param {number} [frames] - Number of frames to step
+     * @return {void}
+     */
+    frameStep(direction, frames = 1) {
         this.isScrubbing = true;
 
         const fps = getVideoFps(this.player);
-        const increment = direction === 'forward' ? 1 / fps : -(1 / fps);
+        const increment = direction === 'forward' ? frames / fps : -(frames / fps);
 
         if (!this.mediaEl.paused) {
             this.mediaEl.pause();
