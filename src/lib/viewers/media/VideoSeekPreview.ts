@@ -1,5 +1,6 @@
 import { CLASS_IS_VISIBLE } from '../../constants';
 import { isTimeBuffered } from '../controls/media/utils';
+import type { FilmstripSheetSource } from './filmstripV2';
 
 const CLASS_SEEK_PREVIEW = 'bp-media-seek-preview';
 const CLASS_SEEK_PREVIEW_DIMMED = 'bp-is-dimmed';
@@ -13,6 +14,8 @@ const FILMSTRIP_FRAME_HEIGHT = 90;
 const HIDE_FALLBACK_MS = 100;
 // Brief delay before covering the video on a seek so disk-cached chunks resolve without flashing
 const SHOW_DELAY_MS = 80;
+// Browsers may round currentTime, so a seek this close to the drawn frame landed on it
+const SAME_FRAME_S = 0.01;
 
 export type Options = {
     /** Full-resolution frame at a time, if one is available; the filmstrip is used otherwise */
@@ -77,6 +80,12 @@ export default class VideoSeekPreview {
 
     onShow?: () => void;
 
+    /** Seek target whose filmstrip_v2 sheet is still downloading */
+    pendingSheetTime?: number;
+
+    /** filmstrip_v2 sheets, drawn from instead of the legacy sprite when set */
+    sheets?: FilmstripSheetSource;
+
     /** Delay before an unbuffered seek shows the preview */
     showTimeoutId?: number;
 
@@ -130,6 +139,24 @@ export default class VideoSeekPreview {
         this.imageEl.src = url;
     }
 
+    setFilmstripSheets(sheets: FilmstripSheetSource): void {
+        this.sheets = sheets;
+    }
+
+    /**
+     * Shows the frame for a seek or drag that was waiting on this sheet if the target still isn't buffered,
+     * replacing any older frame still on screen. Otherwise redraws the visible frame.
+     */
+    handleSheetReady(): void {
+        const time = this.pendingSheetTime;
+        if (time !== undefined && (this.isScrubbing || this.mediaEl.seeking) && !this.isTimeBuffered(time)) {
+            this.showFrame(time);
+            return;
+        }
+
+        this.redraw();
+    }
+
     isVisible(): boolean {
         return this.el.classList.contains(CLASS_IS_VISIBLE);
     }
@@ -147,6 +174,7 @@ export default class VideoSeekPreview {
             return false;
         }
         this.frameTime = time;
+        this.pendingSheetTime = undefined;
 
         this.position();
         this.el.classList.remove(CLASS_SEEK_PREVIEW_IMMEDIATE);
@@ -205,6 +233,12 @@ export default class VideoSeekPreview {
         }
     }
 
+    // Uncovers buffered video under the drag, so a sheet still loading for an earlier position can't cover it again
+    showVideo(): void {
+        this.pendingSheetTime = undefined;
+        this.hide({ immediate: true });
+    }
+
     // Matches the overlay to the video's content box
     position(): void {
         const { clientHeight, clientLeft, clientTop, clientWidth, offsetLeft, offsetTop } = this.mediaEl;
@@ -232,6 +266,7 @@ export default class VideoSeekPreview {
         const time = this.mediaEl.currentTime;
 
         this.cancelPending();
+        this.pendingSheetTime = undefined;
 
         if (this.isTimeBuffered(time)) {
             this.hide({ immediate: true });
@@ -255,6 +290,12 @@ export default class VideoSeekPreview {
 
     isTimeBuffered(time: number): boolean {
         return isTimeBuffered(this.mediaEl.buffered, time);
+    }
+
+    // The target is the frame drawn, or the newer time still waiting on its sheet
+    isTargetAt(time: number): boolean {
+        const target = this.pendingSheetTime ?? this.frameTime;
+        return target !== undefined && Math.abs(target - time) <= SAME_FRAME_S;
     }
 
     cancelPendingDim(): void {
@@ -291,11 +332,15 @@ export default class VideoSeekPreview {
         this.el.classList.remove(CLASS_SEEK_PREVIEW_DIMMED);
     }
 
-    // 'seeked' means the frame is decoded, not necessarily painted, so wait for the next presented frame
+    /**
+     * 'seeked' means the frame is decoded, not necessarily painted, so wait for the next presented frame. Mid-drag,
+     * only a seek that landed on the drag's target replaces the preview, e.g. one that started because the
+     * target's sheet wasn't loaded.
+     */
     handleSeeked = (): void => {
         this.cancelPending();
 
-        if (!this.isVisible() || this.isScrubbing) {
+        if (!this.isVisible() || (this.isScrubbing && !this.isTargetAt(this.mediaEl.currentTime))) {
             return;
         }
 
@@ -318,7 +363,24 @@ export default class VideoSeekPreview {
             return this.drawToCanvases(frame, 0, 0, frame.width, frame.height);
         }
 
+        if (this.sheets) {
+            return this.drawSheetFrame(this.sheets, time);
+        }
+
         return this.drawFilmstripFrame(time);
+    }
+
+    // Requests an uncached sheet right away; handleSheetReady shows it if the seek is still waiting
+    drawSheetFrame(sheets: FilmstripSheetSource, time: number): boolean {
+        const tile = sheets.getTile(time);
+
+        if (!tile) {
+            this.pendingSheetTime = time;
+            sheets.requestSheetAt(time, { immediate: true });
+            return false;
+        }
+
+        return this.drawToCanvases(tile.image, tile.x, tile.y, tile.width, tile.height);
     }
 
     // Uses the same sprite layout as FilmstripV2

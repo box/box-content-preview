@@ -1,4 +1,5 @@
 import VideoSeekPreview from '../VideoSeekPreview';
+import type { FilmstripV2Tile } from '../filmstripV2';
 
 describe('lib/viewers/media/VideoSeekPreview', () => {
     let containerEl: HTMLDivElement;
@@ -231,6 +232,168 @@ describe('lib/viewers/media/VideoSeekPreview', () => {
             jest.advanceTimersByTime(250);
 
             expect(preview.isVisible()).toBe(false);
+        });
+    });
+
+    describe('filmstrip_v2 sheets', () => {
+        const sheetTile: FilmstripV2Tile = {
+            height: 90,
+            image: new Image(),
+            url: 'blob:sheet',
+            width: 160,
+            x: 480,
+            y: 90,
+        };
+        let tile: FilmstripV2Tile | undefined;
+        let sheets: { getTile: jest.Mock; requestSheetAt: jest.Mock };
+
+        beforeEach(() => {
+            tile = undefined;
+            sheets = { getTile: jest.fn(() => tile), requestSheetAt: jest.fn() };
+            preview.setFilmstripSheets(sheets);
+        });
+
+        test('should draw the target frame from its sheet', () => {
+            tile = sheetTile;
+            const context = preview.canvasEl.getContext('2d') as CanvasRenderingContext2D;
+            jest.spyOn(context, 'drawImage');
+
+            seek(70);
+
+            expect(sheets.getTile).toHaveBeenCalledWith(70);
+            expect(context.drawImage).toHaveBeenLastCalledWith(sheetTile.image, 480, 90, 160, 90, 0, 0, 160, 90);
+            expect(preview.isVisible()).toBe(true);
+        });
+
+        test('should request a missing sheet right away and show it if the seek is still waiting', () => {
+            setMediaProp('seeking', true);
+            seek(70);
+
+            expect(preview.isVisible()).toBe(false);
+            expect(sheets.requestSheetAt).toHaveBeenCalledWith(70, { immediate: true });
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+
+            expect(preview.isVisible()).toBe(true);
+            expect(onShow).toHaveBeenCalledTimes(1);
+        });
+
+        test('should keep waiting on a missing sheet after hiding a visible frame for the new seek', () => {
+            setMediaProp('seeking', true);
+            tile = sheetTile;
+            seek(30);
+            expect(preview.isVisible()).toBe(true);
+
+            tile = undefined;
+            seek(70, { advance: false });
+            expect(preview.isVisible()).toBe(false);
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+            expect(preview.isVisible()).toBe(true);
+        });
+
+        test('should not show a sheet that loads after the seek finished', () => {
+            seek(70);
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should hide mid-drag once a seek started before the sheet loaded lands on its frame', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            expect(preview.showFrame(70)).toBe(false);
+            mediaEl.currentTime = 70;
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+            expect(preview.isVisible()).toBe(true);
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should replace an older frame mid-drag with the one waiting on the sheet, then hide when its seek lands', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            tile = sheetTile;
+            preview.showFrame(30);
+            tile = undefined;
+            expect(preview.showFrame(70)).toBe(false);
+            expect(preview.isVisible()).toBe(true);
+            mediaEl.currentTime = 70;
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+            expect(sheets.getTile).toHaveBeenLastCalledWith(70);
+            expect(preview.frameTime).toBe(70);
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should hide an older frame mid-drag when the seek lands before the awaited sheet loads', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            tile = sheetTile;
+            preview.showFrame(30);
+            tile = undefined;
+            preview.showFrame(70);
+            mediaEl.currentTime = 70;
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+            expect(preview.isVisible()).toBe(false);
+
+            setBuffered([[65, 75]]);
+            tile = sheetTile;
+            preview.handleSheetReady();
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should not cover buffered video with a sheet requested before the drag reached it', () => {
+            preview.startScrub();
+            preview.showFrame(700);
+            preview.showVideo();
+
+            tile = sheetTile;
+            preview.handleSheetReady();
+
+            expect(preview.isVisible()).toBe(false);
+        });
+
+        test('should stop waiting on a sheet once the drag draws another frame', () => {
+            preview.startScrub();
+            preview.showFrame(70);
+
+            tile = sheetTile;
+            preview.showFrame(30);
+            preview.handleSheetReady();
+
+            expect(preview.frameTime).toBe(30);
+            expect(sheets.getTile).not.toHaveBeenLastCalledWith(70);
+        });
+
+        test('should stay visible mid-drag when a seek lands away from the drawn frame', () => {
+            setMediaProp('paused', true);
+            preview.startScrub();
+            mediaEl.currentTime = 30;
+            tile = sheetTile;
+            preview.showFrame(70);
+
+            mediaEl.dispatchEvent(new Event('seeked'));
+            flushFrames();
+            jest.advanceTimersByTime(250);
+
+            expect(preview.isVisible()).toBe(true);
         });
     });
 
