@@ -171,6 +171,49 @@ describe('ControlsLayer', () => {
         });
     });
 
+    describe('holdShown context', () => {
+        const HoldConsumer = ({ isHeld }: { isHeld: boolean }): JSX.Element => {
+            const { holdShown, setIsForced } = React.useContext(ControlsLayerContext);
+            React.useEffect(() => (isHeld ? holdShown() : undefined), [holdShown, isHeld]);
+            return (
+                <button
+                    data-testid="force-toggle"
+                    onClick={(): void => {
+                        setIsForced(true);
+                        setIsForced(false);
+                    }}
+                    type="button"
+                >
+                    toggle
+                </button>
+            );
+        };
+
+        test('should stay shown while held, even after another consumer releases setIsForced', async () => {
+            const { rerender } = render(
+                <ControlsLayer>
+                    <HoldConsumer isHeld />
+                </ControlsLayer>,
+            );
+            const element = await getElement();
+            expect(element).toHaveClass(SHOW_CLASSNAME);
+
+            fireEvent.click(screen.getByTestId('force-toggle'));
+            fireEvent.mouseLeave(element);
+            act(() => {
+                jest.advanceTimersByTime(HIDE_DELAY_MS);
+            });
+            expect(element).toHaveClass(SHOW_CLASSNAME);
+
+            rerender(
+                <ControlsLayer>
+                    <HoldConsumer isHeld={false} />
+                </ControlsLayer>,
+            );
+            expect(element).not.toHaveClass(SHOW_CLASSNAME);
+        });
+    });
+
     describe('setIsEditing context', () => {
         const EditingConsumer = ({ isEditing }: { isEditing: boolean }): JSX.Element => {
             const { setIsEditing } = React.useContext(ControlsLayerContext);

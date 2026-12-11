@@ -74,7 +74,7 @@ describe('PageControlsFormV2', () => {
             const setIsEditing = jest.fn();
 
             render(
-                <ControlsLayerContext.Provider value={{ setIsEditing, setIsForced: jest.fn() }}>
+                <ControlsLayerContext.Provider value={{ holdShown: jest.fn(), setIsEditing, setIsForced: jest.fn() }}>
                     <PageControlsFormV2 onPageSubmit={jest.fn()} pageCount={3} pageNumber={1} />
                 </ControlsLayerContext.Provider>,
                 { wrapper: Wrapper },

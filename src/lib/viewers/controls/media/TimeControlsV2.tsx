@@ -1,13 +1,21 @@
 import React from 'react';
+import classNames from 'classnames';
 import isFinite from 'lodash/isFinite';
 import noop from 'lodash/noop';
+import { Text, Toolbar } from '@box/blueprint-web';
+import { Comment } from '@box/blueprint-web-assets/icons/Medium';
 import { Gray65, Gray80, GrayWhite } from '@box/blueprint-web-assets/tokens/tokens';
 import FilmstripV2 from './FilmstripV2';
+import IconComment24 from '../icons/IconComment24';
 import type { FilmstripSheetSource } from '../../media/filmstripV2';
 import { buildClusters, CommentMarker, MarkerCluster, MarkerTick, useDismissableMarkerSelection } from './markers';
 import SliderControl from '../slider';
 import useScrubPreview, { ScrubPreviewProps } from './useScrubPreview';
-import { getBufferedTrackStops, getPercent } from './utils';
+import WaveformRangeSelection from '../../media/waveform/WaveformRangeSelection';
+import { isPointerOverRange, isRangeCollapsed } from '../../media/waveform/range';
+import { createWaveformViewport } from '../../media/waveform/viewport';
+import { CommentRangeChange, CommentRangeDraft } from './types';
+import { getBufferedTrackStops, getPercent, stopToolbarKeyPropagation } from './utils';
 import './TimeControlsV2.scss';
 
 const TRACK_COLORS = {
@@ -19,6 +27,10 @@ export type Props = ScrubPreviewProps & {
     aspectRatio?: number;
     bufferedRange?: TimeRanges;
     commentMarkers?: CommentMarker[];
+    /** Composer draft drawn on the track. Wins over a viewed range. */
+    commentRangeDraft?: CommentRangeDraft | null;
+    /** Selected ranged comment. Drawn without handles when no draft is open. */
+    commentRangeReadOnly?: CommentRangeDraft | null;
     currentTime?: number;
     durationTime?: number;
     filmstripInterval?: number;
@@ -26,9 +38,19 @@ export type Props = ScrubPreviewProps & {
     filmstripSheets?: FilmstripSheetSource;
     filmstripUrl?: string;
     fps?: number;
+    /** Timespan comments are on: draw ranged comments as spans and lift avatars clear of them. */
+    hasCommentRanges?: boolean;
     isBlueprintEnabled?: boolean;
+    isPlaying?: boolean;
     onCommentMarkerClick?: (marker: CommentMarker) => void;
+    onCommentRangeChange?: (range: CommentRangeChange) => void;
+    onCommentRangeClear?: () => void;
+    onCommentRangeDragChange?: (isDragging: boolean) => void;
+    /** Comment on the open range. Omit to hide the Comment button. */
+    onCommentRangeDragCreate?: () => void;
     onHoverTimeChange?: (time: number | null) => void;
+    /** Comment at the paused playhead. Omit to hide the button. */
+    onPlayheadComment?: () => void;
     /** Called with the scrubber width in CSS pixels whenever it changes */
     onScrubberResize?: (width: number) => void;
     onTimeChange: (volume: number) => void;
@@ -38,15 +60,24 @@ export default function TimeControlsV2({
     aspectRatio,
     bufferedRange,
     commentMarkers = [],
+    commentRangeDraft = null,
+    commentRangeReadOnly = null,
     currentTime = 0,
     durationTime = 0,
     filmstripInterval,
     filmstripSheets,
     filmstripUrl,
     fps,
+    hasCommentRanges = false,
     isBlueprintEnabled = false,
+    isPlaying = false,
     onCommentMarkerClick,
+    onCommentRangeChange,
+    onCommentRangeClear,
+    onCommentRangeDragChange,
+    onCommentRangeDragCreate,
     onHoverTimeChange,
+    onPlayheadComment,
     onScrub,
     onScrubEnd,
     onScrubStart,
@@ -64,7 +95,10 @@ export default function TimeControlsV2({
     const [hoverPositionMax, setHoverPositionMax] = React.useState(0);
     const [hoverTime, setHoverTime] = React.useState(0);
     const [trackWidth, setTrackWidth] = React.useState(0);
+    const [isRangeDragging, setIsRangeDragging] = React.useState(false);
+    const [hoveredMarkerId, setHoveredMarkerId] = React.useState<string | null>(null);
     const scrubberRef = React.useRef<HTMLDivElement>(null);
+    const currentTimeRef = React.useRef(0);
     const selectedMarker = React.useMemo(
         () => commentMarkers.find(marker => marker.isSelected) ?? null,
         [commentMarkers],
@@ -77,6 +111,56 @@ export default function TimeControlsV2({
     const currentValue = isFinite(currentTime) ? currentTime : 0;
     const durationValue = isFinite(durationTime) ? durationTime : 0;
     const currentPercentage = getPercent(currentValue, durationValue);
+    currentTimeRef.current = currentValue;
+
+    const commentRange = commentRangeDraft ?? commentRangeReadOnly;
+    const isRangeReadOnly = commentRangeDraft == null && commentRangeReadOnly != null;
+    const isRangeOpen = !isRangeCollapsed(commentRange);
+    const showRange = durationValue > 0 && commentRange != null && (isRangeDragging || !isPlaying || isRangeOpen);
+    const showPlayheadComment =
+        durationValue > 0 &&
+        !!onPlayheadComment &&
+        !isPlaying &&
+        !isScrubbing &&
+        !isRangeDragging &&
+        isRangeCollapsed(commentRange);
+    const rangeViewport = React.useMemo(
+        () =>
+            createWaveformViewport({
+                durationSec: durationValue,
+                heightPx: 0,
+                maxZoom: 1,
+                scrollLeftPx: 0,
+                widthPx: trackWidth,
+                zoomLevel: 1,
+            }),
+        [durationValue, trackWidth],
+    );
+    const getPlayheadSec = React.useCallback(() => currentTimeRef.current, []);
+    const handleRangeDragChange = React.useCallback(
+        (isDragging: boolean): void => {
+            setIsRangeDragging(isDragging);
+            onCommentRangeDragChange?.(isDragging);
+        },
+        [onCommentRangeDragChange],
+    );
+
+    // A press on the track outside an open range drops it, then seeks as usual.
+    const handleScrubberPointerDownCapture = (event: React.PointerEvent<HTMLDivElement>): void => {
+        const scrubberEl = scrubberRef.current;
+        if (!showRange || !isRangeOpen || !commentRange || !onCommentRangeClear || !scrubberEl || event.button > 0) {
+            return;
+        }
+        const { target } = event;
+        if (target instanceof Element && target.closest('.bp-WaveformRange-handle, .bp-WaveformRange-comment')) {
+            return;
+        }
+        const pointerX = event.clientX - scrubberEl.getBoundingClientRect().left;
+        if (isPointerOverRange({ pointerX, range: commentRange, viewport: rangeViewport })) {
+            return;
+        }
+        onCommentRangeClear();
+    };
     const { buffered: bufferedColor, unplayed: unplayedColor } =
         TRACK_COLORS[isBlueprintEnabled ? 'blueprint' : 'legacy'];
     let track: string;
@@ -128,6 +212,20 @@ export default function TimeControlsV2({
         () => buildClusters(commentMarkers, durationValue, trackWidth),
         [commentMarkers, durationValue, trackWidth],
     );
+    const handleMarkerHover = (event: React.SyntheticEvent): void => {
+        const markerEl = (event.target as Element).closest?.('[data-bp-marker-id]');
+        setHoveredMarkerId(markerEl?.getAttribute('data-bp-marker-id') ?? null);
+    };
+    const clearMarkerHover = (): void => setHoveredMarkerId(null);
+    const ghostRanges = React.useMemo(
+        () =>
+            hasCommentRanges && durationValue > 0
+                ? commentMarkers.filter(
+                      ({ endTime, id, time }) => endTime != null && endTime > time && id !== selectedId,
+                  )
+                : [],
+        [commentMarkers, durationValue, hasCommentRanges, selectedId],
+    );
 
     const trackMask = React.useMemo(() => {
         if (durationValue <= 0 || clusters.length === 0) return undefined;
@@ -165,7 +263,10 @@ export default function TimeControlsV2({
     return (
         <div
             ref={containerRef}
-            className={`bp-TimeControlsV2${isBlueprintEnabled ? ' bp-TimeControlsV2--blueprint' : ''}`}
+            className={classNames('bp-TimeControlsV2', {
+                'bp-TimeControlsV2--blueprint': isBlueprintEnabled,
+                'bp-TimeControlsV2--ranges': hasCommentRanges,
+            })}
             data-testid="bp-time-controls-v2"
         >
             {(!!filmstripInterval || !!filmstripSheets) && (
@@ -186,6 +287,11 @@ export default function TimeControlsV2({
             <div
                 ref={scrubberRef}
                 className="bp-TimeControlsV2-scrubber"
+                onBlur={clearMarkerHover}
+                onFocus={handleMarkerHover}
+                onMouseLeave={clearMarkerHover}
+                onMouseOver={handleMarkerHover}
+                onPointerDownCapture={handleScrubberPointerDownCapture}
                 style={trackMask ? ({ '--bp-track-mask': trackMask } as React.CSSProperties) : undefined}
             >
                 <SliderControl
@@ -207,6 +313,21 @@ export default function TimeControlsV2({
                     track={track}
                     value={currentValue}
                 />
+                {ghostRanges.map(({ endTime = 0, id, time }) => {
+                    const left = getPercent(time, durationValue);
+                    const right = Math.min(getPercent(endTime, durationValue), 100);
+
+                    return (
+                        <div
+                            key={id}
+                            className={classNames('bp-TimeControlsV2-ghostRange', {
+                                'bp-TimeControlsV2-ghostRange--hover': id === hoveredMarkerId,
+                            })}
+                            data-testid="bp-time-controls-ghost-range"
+                            style={{ left: `${left}%`, width: `${right - left}%` }}
+                        />
+                    );
+                })}
                 {durationValue > 0 &&
                     clusters.map(cluster =>
                         cluster.isSinglePoint ? (
@@ -226,6 +347,73 @@ export default function TimeControlsV2({
                             />
                         ),
                     )}
+                {showRange && commentRange && (
+                    <WaveformRangeSelection
+                        currentTimeSec={currentValue}
+                        durationSec={durationValue}
+                        getPlayheadSec={getPlayheadSec}
+                        interactive={!isRangeReadOnly}
+                        isBlueprintEnabled={isBlueprintEnabled}
+                        isHighlighted={isRangeDragging}
+                        keepHighlight
+                        onDragChange={handleRangeDragChange}
+                        onDragCreate={!isRangeReadOnly && !isRangeDragging ? onCommentRangeDragCreate : undefined}
+                        onRangeChange={!isRangeReadOnly ? onCommentRangeChange : undefined}
+                        onRangeClear={!isRangeDragging ? onCommentRangeClear : undefined}
+                        range={commentRange}
+                        readOnly={isRangeReadOnly}
+                        variant="scrubber"
+                        viewport={rangeViewport}
+                    />
+                )}
+                {showPlayheadComment && isBlueprintEnabled && (
+                    <div
+                        className="bp-WaveformRange-comment bp-WaveformRange-comment--blueprint bp-TimeControlsV2-playheadComment"
+                        data-testid="bp-time-controls-playhead-comment-toolbar"
+                        onKeyDown={stopToolbarKeyPropagation}
+                        onPointerDown={event => event.stopPropagation()}
+                        onPointerUp={event => event.stopPropagation()}
+                        role="presentation"
+                        style={{ left: `${currentPercentage}%` }}
+                    >
+                        <Toolbar.Root aria-label={__('media_range_comment')} colorScheme="dark">
+                            <Toolbar.Button
+                                className="bp-WaveformRange-commentButton"
+                                data-resin-target="videoPlayheadComment"
+                                data-target-id="VideoScrubber-commentAtTime"
+                                data-testid="bp-time-controls-playhead-comment"
+                                onClick={event => {
+                                    event.stopPropagation();
+                                    onPlayheadComment?.();
+                                }}
+                            >
+                                <Toolbar.Icon icon={Comment} />
+                                <Text as="span" color="textOnDarkDefault">
+                                    {__('media_range_comment')}
+                                </Text>
+                            </Toolbar.Button>
+                        </Toolbar.Root>
+                    </div>
+                )}
+                {showPlayheadComment && !isBlueprintEnabled && (
+                    <button
+                        className="bp-WaveformRange-comment bp-TimeControlsV2-playheadComment"
+                        data-resin-target="videoPlayheadComment"
+                        data-target-id="VideoScrubber-commentAtTime"
+                        data-testid="bp-time-controls-playhead-comment"
+                        onClick={event => {
+                            event.stopPropagation();
+                            onPlayheadComment?.();
+                        }}
+                        onPointerDown={event => event.stopPropagation()}
+                        onPointerUp={event => event.stopPropagation()}
+                        style={{ left: `${currentPercentage}%` }}
+                        type="button"
+                    >
+                        <IconComment24 aria-hidden="true" className="bp-WaveformRange-commentIcon" />
+                        {__('media_range_comment')}
+                    </button>
+                )}
             </div>
         </div>
     );

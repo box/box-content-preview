@@ -23,6 +23,7 @@ import AnnotationsToggleV2 from '../controls/annotations/AnnotationsToggleV2';
 import ColorPickerControlV2 from '../controls/color-picker/ColorPickerControlV2';
 import DrawingControls from '../controls/annotations/DrawingControls';
 import useFullscreen from '../controls/hooks/useFullscreen';
+import { ControlsLayerContext } from '../controls/controls-layer';
 import { ActiveAnnotationMode } from '../controls/annotations/annotationModeIcons';
 import ExperiencesProvider from '../controls/experiences';
 import { Experiences } from '../../types/targeting';
@@ -63,6 +64,9 @@ export default function VideoControlsV2({
     autoplay,
     bufferedRange,
     commentMarkers,
+    commentRangeDraft = null,
+    hasCommentRanges = false,
+    commentRangeReadOnly = null,
     currentTime = 0,
     durationTime = 0,
     experiences,
@@ -82,6 +86,10 @@ export default function VideoControlsV2({
     mediaEl,
     movePlayback,
     onCommentMarkerClick,
+    onCommentRangeChange,
+    onCommentRangeClear,
+    onCommentRangeDragChange,
+    onCommentRangeDragCreate,
     onFullscreenToggle,
     onAnnotationColorChange,
     onAnnotationModeClick,
@@ -92,6 +100,7 @@ export default function VideoControlsV2({
     onHoverTimeChange,
     onMuteChange,
     onPlayPause,
+    onPlayheadComment,
     onPlayNextChange,
     onQualityChange,
     onRateChange,
@@ -115,6 +124,8 @@ export default function VideoControlsV2({
     volume,
 }: Props): JSX.Element {
     const isFullscreen = useFullscreen();
+    const { holdShown } = React.useContext(ControlsLayerContext);
+    const isCommentRangeShown = commentRangeDraft != null || commentRangeReadOnly != null;
 
     // Listed in the palette's button order, which is also the order the toggle falls back to
     const annotationModes: ActiveAnnotationMode[] = [];
@@ -176,6 +187,12 @@ export default function VideoControlsV2({
         };
     }, [isAnnotating, isPaletteDismissed]);
 
+    // An auto-hidden scrubber would take the range and its handles with it.
+    React.useEffect(() => (isCommentRangeShown ? holdShown() : undefined), [holdShown, isCommentRangeShown]);
+
+    // The sidebar that takes the comment is hidden in fullscreen and while annotating.
+    const canStartComment = !isFullscreen && !isAnnotating;
+
     return (
         <ExperiencesProvider experiences={experiences}>
             <div
@@ -191,6 +208,9 @@ export default function VideoControlsV2({
                     aspectRatio={aspectRatio}
                     bufferedRange={bufferedRange}
                     commentMarkers={commentMarkers}
+                    commentRangeDraft={commentRangeDraft}
+                    hasCommentRanges={hasCommentRanges}
+                    commentRangeReadOnly={commentRangeReadOnly}
                     currentTime={currentTime}
                     durationTime={durationTime}
                     filmstripInterval={filmstripInterval}
@@ -198,8 +218,14 @@ export default function VideoControlsV2({
                     filmstripUrl={filmstripUrl}
                     fps={fps}
                     isBlueprintEnabled={isBlueprintEnabled}
+                    isPlaying={isPlaying}
                     onCommentMarkerClick={onCommentMarkerClick}
+                    onCommentRangeChange={onCommentRangeChange}
+                    onCommentRangeClear={onCommentRangeClear}
+                    onCommentRangeDragChange={onCommentRangeDragChange}
+                    onCommentRangeDragCreate={canStartComment ? onCommentRangeDragCreate : undefined}
                     onHoverTimeChange={onHoverTimeChange}
+                    onPlayheadComment={canStartComment ? onPlayheadComment : undefined}
                     onScrub={onScrub}
                     onScrubEnd={onScrubEnd}
                     onScrubStart={onScrubStart}

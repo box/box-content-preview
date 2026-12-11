@@ -408,4 +408,148 @@ describe('TimeControlsV2', () => {
             expect(style).toContain('linear-gradient');
         });
     });
+
+    describe('comment ranges', () => {
+        const rangeProps = { ...defaultProps, currentTime: 15, durationTime: 60, hasCommentRanges: true };
+
+        test('should not draw a range without one', () => {
+            render(<TimeControlsV2 {...rangeProps} />);
+
+            expect(screen.queryByTestId('bp-waveform-range')).not.toBeInTheDocument();
+        });
+
+        test('should draw the draft with handles', () => {
+            render(<TimeControlsV2 {...rangeProps} commentRangeDraft={{ endMs: 20000, startMs: 10000 }} />);
+
+            expect(screen.getByTestId('bp-waveform-range')).toHaveClass('bp-WaveformRange--scrubber');
+            expect(screen.getByTestId('bp-waveform-range-handle-start')).toHaveAttribute(
+                'data-target-id',
+                'VideoScrubber-resizeRangeStart',
+            );
+        });
+
+        test('should draw a ghost for each unselected ranged comment', () => {
+            const commentMarkers = [
+                { endTime: 30, id: 'range', time: 15 },
+                { id: 'point', time: 40 },
+                { endTime: 55, id: 'selected', isSelected: true, time: 45 },
+            ];
+            render(<TimeControlsV2 {...rangeProps} commentMarkers={commentMarkers} />);
+
+            const ghosts = screen.getAllByTestId('bp-time-controls-ghost-range');
+            expect(ghosts).toHaveLength(1);
+            expect(ghosts[0]).toHaveStyle({ left: '25%', width: '25%' });
+        });
+
+        test('should not draw ghosts when timespan comments are off', () => {
+            const commentMarkers = [{ endTime: 30, id: 'range', time: 15 }];
+            render(<TimeControlsV2 {...rangeProps} commentMarkers={commentMarkers} hasCommentRanges={false} />);
+
+            expect(screen.queryByTestId('bp-time-controls-ghost-range')).not.toBeInTheDocument();
+            expect(screen.getByTestId('bp-time-controls-v2')).not.toHaveClass('bp-TimeControlsV2--ranges');
+        });
+
+        test('should brighten a ghost while its avatar is hovered', () => {
+            const commentMarkers = [
+                { endTime: 30, id: 'range', time: 15 },
+                { id: 'point', time: 40 },
+            ];
+            render(<TimeControlsV2 {...rangeProps} commentMarkers={commentMarkers} />);
+
+            const ghost = screen.getByTestId('bp-time-controls-ghost-range');
+            const [rangeMarker, pointMarker] = screen.getAllByTestId('bp-time-controls-marker');
+
+            fireEvent.mouseOver(rangeMarker);
+            expect(ghost).toHaveClass('bp-TimeControlsV2-ghostRange--hover');
+
+            fireEvent.mouseOver(pointMarker);
+            expect(ghost).not.toHaveClass('bp-TimeControlsV2-ghostRange--hover');
+
+            fireEvent.mouseOver(rangeMarker);
+            fireEvent.mouseLeave(
+                screen.getByTestId('bp-time-controls-v2').querySelector('.bp-TimeControlsV2-scrubber')!,
+            );
+            expect(ghost).not.toHaveClass('bp-TimeControlsV2-ghostRange--hover');
+        });
+
+        test('should draw a viewed range without handles', () => {
+            render(<TimeControlsV2 {...rangeProps} commentRangeReadOnly={{ endMs: 20000, startMs: 10000 }} />);
+
+            expect(screen.getByTestId('bp-waveform-range')).toHaveAttribute('data-readonly', 'true');
+            expect(screen.queryByTestId('bp-waveform-range-handle-start')).not.toBeInTheDocument();
+        });
+
+        test('should hide a point draft while playing', () => {
+            render(<TimeControlsV2 {...rangeProps} commentRangeDraft={{ endMs: null, startMs: 15000 }} isPlaying />);
+
+            expect(screen.queryByTestId('bp-waveform-range')).not.toBeInTheDocument();
+        });
+
+        test('should offer Comment on the open range', async () => {
+            const onCommentRangeDragCreate = jest.fn();
+            render(
+                <TimeControlsV2
+                    {...rangeProps}
+                    commentRangeDraft={{ endMs: 20000, startMs: 10000 }}
+                    onCommentRangeDragCreate={onCommentRangeDragCreate}
+                />,
+            );
+
+            await userEvent.click(screen.getByTestId('bp-waveform-range-comment'));
+
+            expect(onCommentRangeDragCreate).toHaveBeenCalled();
+        });
+
+        test('should drop an open range on a press outside it, and keep it on a press inside', () => {
+            const onCommentRangeClear = jest.fn();
+            render(
+                <TimeControlsV2
+                    {...rangeProps}
+                    commentRangeDraft={{ endMs: 20000, startMs: 10000 }}
+                    onCommentRangeClear={onCommentRangeClear}
+                />,
+            );
+            const scrubber = screen.getByTestId('bp-slider-control-mock');
+            // jsdom has no PointerEvent, so fireEvent.pointerDown drops clientX.
+            const pressAt = (clientX: number): boolean =>
+                fireEvent(scrubber, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX }));
+
+            pressAt(150);
+            expect(onCommentRangeClear).not.toHaveBeenCalled();
+
+            pressAt(400);
+            expect(onCommentRangeClear).toHaveBeenCalledTimes(1);
+        });
+
+        describe('playhead Comment', () => {
+            test('should show at the paused playhead and start a comment', async () => {
+                const onPlayheadComment = jest.fn();
+                render(<TimeControlsV2 {...rangeProps} onPlayheadComment={onPlayheadComment} />);
+
+                const button = screen.getByTestId('bp-time-controls-playhead-comment');
+                expect(button).toHaveStyle({ left: '25%' });
+
+                await userEvent.click(button);
+
+                expect(onPlayheadComment).toHaveBeenCalled();
+            });
+
+            test('should use the Blueprint toolbar when Blueprint is on', () => {
+                render(<TimeControlsV2 {...rangeProps} isBlueprintEnabled onPlayheadComment={jest.fn()} />);
+
+                expect(screen.getByTestId('bp-time-controls-playhead-comment-toolbar')).toBeInTheDocument();
+            });
+
+            test.each`
+                name                 | props
+                ${'playing'}         | ${{ isPlaying: true }}
+                ${'a range is open'} | ${{ commentRangeDraft: { endMs: 20000, startMs: 10000 } }}
+                ${'no handler'}      | ${{ onPlayheadComment: undefined }}
+            `('should hide while $name', ({ props }) => {
+                render(<TimeControlsV2 {...rangeProps} onPlayheadComment={jest.fn()} {...props} />);
+
+                expect(screen.queryByTestId('bp-time-controls-playhead-comment')).not.toBeInTheDocument();
+            });
+        });
+    });
 });

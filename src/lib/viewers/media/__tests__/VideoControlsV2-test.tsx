@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import BlueprintProviders from '../../../BlueprintProviders';
+import { ControlsLayerContext } from '../../controls/controls-layer';
 import VideoControlsV2 from '../VideoControlsV2';
 import fullscreen from '../../../Fullscreen';
 import subtitles from '../../controls/media/__mocks__/subtitles';
@@ -506,6 +507,47 @@ describe('VideoControlsV2', () => {
                 renderBlueprint();
                 expect(screen.queryByTestId('bp-annotations-controls')).not.toBeInTheDocument();
             });
+        });
+    });
+
+    describe('comment ranges', () => {
+        const rangeProps = { ...defaultProps, currentTime: 15, durationTime: 60 };
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+        });
+
+        test('should keep the controls on screen while a range is shown', () => {
+            const release = jest.fn();
+            const holdShown = jest.fn().mockReturnValue(release);
+            const renderWithLayer = (props: Partial<React.ComponentProps<typeof VideoControlsV2>>): JSX.Element => (
+                <ControlsLayerContext.Provider value={{ holdShown, setIsEditing: jest.fn(), setIsForced: jest.fn() }}>
+                    <VideoControlsV2 {...rangeProps} {...props} />
+                </ControlsLayerContext.Provider>
+            );
+            const { rerender } = render(renderWithLayer({}));
+            expect(holdShown).not.toHaveBeenCalled();
+
+            rerender(renderWithLayer({ commentRangeDraft: { endMs: 20000, startMs: 10000 } }));
+            expect(holdShown).toHaveBeenCalledTimes(1);
+            expect(release).not.toHaveBeenCalled();
+
+            rerender(renderWithLayer({ commentRangeDraft: null }));
+            expect(release).toHaveBeenCalledTimes(1);
+        });
+
+        test('should offer Comment at the paused playhead', () => {
+            render(<VideoControlsV2 {...rangeProps} onPlayheadComment={jest.fn()} />);
+
+            expect(screen.getByTestId('bp-time-controls-playhead-comment')).toBeInTheDocument();
+        });
+
+        test('should not offer Comment in fullscreen, where the sidebar is hidden', () => {
+            jest.spyOn(fullscreen, 'isFullscreen').mockReturnValue(true);
+
+            render(<VideoControlsV2 {...rangeProps} onPlayheadComment={jest.fn()} />);
+
+            expect(screen.queryByTestId('bp-time-controls-playhead-comment')).not.toBeInTheDocument();
         });
     });
 });
