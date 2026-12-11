@@ -2629,6 +2629,28 @@ describe('lib/viewers/media/DashViewer', () => {
             });
         });
 
+        test('should pass the remembered time format', () => {
+            dash.isVideoPlayerV2 = true;
+            jest.spyOn(dash, 'getFps').mockReturnValue(24);
+            jest.spyOn(dash, 'getTimeFormat').mockReturnValue('timecode');
+            dash.renderUI();
+
+            expect(getProps(dash)).toMatchObject({
+                onTimeFormatChange: dash.setTimeFormat,
+                timeFormat: 'timecode',
+            });
+        });
+
+        test('should not remember the time format for a video without a frame rate', () => {
+            dash.isVideoPlayerV2 = true;
+            jest.spyOn(dash, 'getFps').mockReturnValue(undefined);
+            jest.spyOn(dash, 'getTimeFormat').mockReturnValue('frames');
+            dash.renderUI();
+
+            expect(getProps(dash).onTimeFormatChange).toBeUndefined();
+            expect(getProps(dash).timeFormat).toBeUndefined();
+        });
+
         test('should pass isBlueprintEnabled to VideoControlsV2 when the media Blueprint flag is on', () => {
             dash.isVideoPlayerV2 = true;
             jest.spyOn(dash, 'featureEnabled').mockImplementation(
