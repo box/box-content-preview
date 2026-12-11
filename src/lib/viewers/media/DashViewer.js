@@ -1688,6 +1688,8 @@ class DashViewer extends VideoBaseViewer {
             this.areNewAnnotationsEnabled() && this.hasAnnotationCreatePermission() && this.videoAnnotationsEnabled;
 
         const annotationsEnabled = !!this.annotator && this.videoAnnotationsEnabled;
+        // Videos without a frame rate open in Standard and leave the saved format for the next video
+        const isTimeFormatRemembered = this.isAdvancedVideoPlayer && this.getFps() !== undefined;
         const sharedProps = {
             annotationColor: this.annotationModule.getColor(),
             annotationMode: this.annotationControlsFSM.getMode(),
@@ -1734,13 +1736,13 @@ class DashViewer extends VideoBaseViewer {
             onSubtitleChange: this.setSubtitle,
             onSubtitlesToggle: this.toggleSubtitles,
             onTimeChange: this.handleTimeupdateFromMediaControls,
-            onTimeFormatChange: this.isAdvancedVideoPlayer ? this.setTimeFormat : undefined,
+            onTimeFormatChange: isTimeFormatRemembered ? this.setTimeFormat : undefined,
             onVolumeChange: this.setVolume,
             quality: this.selectedQuality,
             rate: this.getRate(),
             subtitle: this.getSubtitleId(),
             subtitles: this.textTracks,
-            timeFormat: this.isAdvancedVideoPlayer ? this.getTimeFormat() : undefined,
+            timeFormat: isTimeFormatRemembered ? this.getTimeFormat() : undefined,
             videoAnnotationsEnabled: annotationsEnabled,
             volume: this.mediaEl.volume,
         };
