@@ -2107,6 +2107,89 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(result).toBe(true);
         });
 
+        describe('arrow keys', () => {
+            beforeEach(() => {
+                jest.spyOn(dash, 'frameStep').mockImplementation();
+                jest.spyOn(dash, 'quickSeek').mockImplementation();
+                jest.spyOn(dash, 'getFps').mockReturnValue(24);
+                dash.isAdvancedVideoPlayer = true;
+            });
+
+            test.each`
+                timeFormat    | key                   | direction    | frames
+                ${'timecode'} | ${'ArrowLeft'}        | ${'back'}    | ${1}
+                ${'timecode'} | ${'ArrowRight'}       | ${'forward'} | ${1}
+                ${'frames'}   | ${'ArrowLeft'}        | ${'back'}    | ${1}
+                ${'frames'}   | ${'Shift+ArrowLeft'}  | ${'back'}    | ${5}
+                ${'frames'}   | ${'Shift+ArrowRight'} | ${'forward'} | ${5}
+            `(
+                'should step $frames frame(s) $direction on $key when the time format is $timeFormat',
+                ({ direction, frames, key, timeFormat }) => {
+                    jest.spyOn(dash, 'getTimeFormat').mockReturnValue(timeFormat);
+
+                    expect(dash.onKeydown(key)).toBe(true);
+                    expect(dash.frameStep).toBeCalledWith(direction, frames);
+                    expect(VideoBaseViewer.prototype.onKeydown.called).toBe(false);
+                },
+            );
+
+            test.each`
+                key                   | seconds
+                ${'Shift+ArrowLeft'}  | ${-10}
+                ${'Shift+ArrowRight'} | ${10}
+            `('should skip $seconds seconds on $key when the time format is standard', ({ key, seconds }) => {
+                jest.spyOn(dash, 'getTimeFormat').mockReturnValue('standard');
+
+                expect(dash.onKeydown(key)).toBe(true);
+                expect(dash.quickSeek).toBeCalledWith(seconds);
+                expect(dash.frameStep).not.toBeCalled();
+            });
+
+            test('should defer to the 5 second skip when the time format is standard', () => {
+                jest.spyOn(dash, 'getTimeFormat').mockReturnValue('standard');
+
+                dash.onKeydown('ArrowRight');
+
+                expect(dash.frameStep).not.toBeCalled();
+                expect(VideoBaseViewer.prototype.onKeydown.calledWith('ArrowRight')).toBe(true);
+            });
+
+            test('should skip by seconds when the frame rate is unknown', () => {
+                dash.getFps.mockReturnValue(undefined);
+                jest.spyOn(dash, 'getTimeFormat').mockReturnValue('frames');
+
+                dash.onKeydown('ArrowLeft');
+                dash.onKeydown('Shift+ArrowLeft');
+
+                expect(dash.frameStep).not.toBeCalled();
+                expect(VideoBaseViewer.prototype.onKeydown.calledWith('ArrowLeft')).toBe(true);
+                expect(dash.quickSeek).toBeCalledWith(-10);
+            });
+
+            test('should keep the 5 second skip and ignore Shift when the advanced player flag is off', () => {
+                dash.isAdvancedVideoPlayer = false;
+                jest.spyOn(dash, 'getTimeFormat').mockReturnValue('frames');
+
+                dash.onKeydown('ArrowLeft');
+                dash.onKeydown('Shift+ArrowRight');
+
+                expect(dash.frameStep).not.toBeCalled();
+                expect(dash.quickSeek).not.toBeCalled();
+                expect(VideoBaseViewer.prototype.onKeydown.calledWith('ArrowLeft')).toBe(true);
+                expect(VideoBaseViewer.prototype.onKeydown.calledWith('Shift+ArrowRight')).toBe(true);
+            });
+
+            test('should leave Cmd and Ctrl arrows to the browser', () => {
+                jest.spyOn(dash, 'getTimeFormat').mockReturnValue('frames');
+
+                dash.onKeydown('Meta+ArrowLeft');
+                dash.onKeydown('Control+ArrowRight');
+
+                expect(dash.frameStep).not.toBeCalled();
+                expect(dash.quickSeek).not.toBeCalled();
+            });
+        });
+
         test('should call super keydown handler for all other keys', () => {
             jest.spyOn(dash, 'toggleStats');
             const result = dash.onKeydown('blah');
@@ -2544,6 +2627,28 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(dash.cache.set).toBeCalledWith('media-subtitles-toggle', true, true);
             expect(dash.cache.set).toBeCalledWith('media-subtitles', 5, true);
         });
+    });
+
+    describe('frameStep()', () => {
+        beforeEach(() => {
+            dash.player = { getVariantTracks: () => [{ frameRate: 25, active: true }], destroy: jest.fn() };
+            jest.spyOn(dash, 'quickSeek').mockImplementation();
+        });
+
+        test.each`
+            direction    | frames       | seconds
+            ${'forward'} | ${undefined} | ${1 / 25}
+            ${'back'}    | ${undefined} | ${-1 / 25}
+            ${'forward'} | ${5}         | ${5 / 25}
+            ${'back'}    | ${5}         | ${-5 / 25}
+        `(
+            'should seek $seconds seconds when stepping $frames frame(s) $direction',
+            ({ direction, frames, seconds }) => {
+                dash.frameStep(direction, frames);
+
+                expect(dash.quickSeek).toBeCalledWith(seconds);
+            },
+        );
     });
 
     describe('getFps()', () => {
