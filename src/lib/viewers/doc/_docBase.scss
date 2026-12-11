@@ -483,6 +483,8 @@ $thumbnail-list-margin: 15px; // Keep in sync with THUMBNAIL_MARGIN in Thumbnail
 
 .bp-content {
     &.bp-annotations-discoverable {
+        @include bp-annotations-inert-form-fields;
+
         // Hide cursor popup in default mode
         .ba-PopupCursor {
             display: none;

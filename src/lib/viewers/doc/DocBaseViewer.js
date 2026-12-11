@@ -14,9 +14,15 @@ import getOcrFallbackRepresentation from './getOcrFallbackRepresentation';
 import { isNpmBuild } from '../../isNpmBuild';
 import limitMarkedContentNesting from './limitMarkedContentNesting';
 import {
+    ANNOTATION_POPUP_SELECTOR,
     FORM_FIELD_COPY_EVENTS,
     FORM_FIELD_SELECTOR,
+    SCROLLABLE_FORM_FIELD_SELECTOR,
     applyFieldBorders,
+    canScrollInDirection,
+    getWheelDeltaPx,
+    isPointInRect,
+    isWithinScrollableElement,
     lockFormField,
     preventFormFieldDefault,
 } from './formFields';
@@ -211,6 +217,7 @@ class DocBaseViewer extends BaseViewer {
         this.handleAnnotationCreateEvent = this.handleAnnotationCreateEvent.bind(this);
         this.handleAnnotationCreatorChangeEvent = this.handleAnnotationCreatorChangeEvent.bind(this);
         this.handleAnnotationModeChangeEvent = this.handleAnnotationModeChangeEvent.bind(this);
+        this.handleFormFieldWheel = this.handleFormFieldWheel.bind(this);
         this.handleDocElKeydown = this.handleDocElKeydown.bind(this);
         this.handleGalleryZoomGesture = this.handleGalleryZoomGesture.bind(this);
         this.handlePageSubmit = this.handlePageSubmit.bind(this);
@@ -2142,6 +2149,7 @@ class DocBaseViewer extends BaseViewer {
         if (this.isReadOnlyFormFieldsEnabled()) {
             // Blocks typing into fields pdf.js has attached but not yet locked
             this.docEl.addEventListener('beforeinput', preventFormFieldDefault);
+            this.docEl.addEventListener('wheel', this.handleFormFieldWheel, { passive: false });
 
             if (!checkPermission(this.options.file, PERMISSION_DOWNLOAD)) {
                 FORM_FIELD_COPY_EVENTS.forEach(eventName =>
@@ -2184,6 +2192,7 @@ class DocBaseViewer extends BaseViewer {
             this.docEl.removeEventListener('keydown', this.handleDocElKeydown);
             this.docEl.removeEventListener('scroll', this.throttledScrollHandler);
             this.docEl.removeEventListener('beforeinput', preventFormFieldDefault);
+            this.docEl.removeEventListener('wheel', this.handleFormFieldWheel);
             FORM_FIELD_COPY_EVENTS.forEach(eventName =>
                 this.docEl.removeEventListener(eventName, preventFormFieldDefault),
             );
@@ -2306,6 +2315,42 @@ class DocBaseViewer extends BaseViewer {
             // layers, so it has already logged and reported the rejection
             const fieldObjects = await this.pdfViewer?.pdfDocument?.getFieldObjects().catch(() => null);
             applyFieldBorders(pageEl, fieldObjects);
+        }
+    }
+
+    /**
+     * Scrolls the form field under the pointer when the wheel lands on another element there, such as a drawn
+     * annotation or the layer under a field made inert for annotating. Annotation popups and scrollable elements
+     * that can still scroll keep their wheel.
+     *
+     * @private
+     * @param {WheelEvent} event
+     * @return {void}
+     */
+    handleFormFieldWheel(event) {
+        const isZoomGesture = event.ctrlKey;
+        const isOverAnnotationPopup = !!event.target.closest?.(ANNOTATION_POPUP_SELECTOR);
+        const pageEl = isZoomGesture || isOverAnnotationPopup ? null : event.target.closest?.('.page');
+        if (!pageEl) {
+            return;
+        }
+
+        const { clientX, clientY } = event;
+        const isFieldUnderPointer = el =>
+            el !== event.target && isPointInRect(clientX, clientY, el.getBoundingClientRect());
+        const field = [...pageEl.querySelectorAll(SCROLLABLE_FORM_FIELD_SELECTOR)].find(isFieldUnderPointer);
+        if (!field) {
+            return;
+        }
+
+        const { deltaX, deltaY } = getWheelDeltaPx(event, field);
+        const isVertical = Math.abs(deltaY) >= Math.abs(deltaX);
+        const axis = isVertical ? 'y' : 'x';
+        const delta = isVertical ? deltaY : deltaX;
+
+        if (!isWithinScrollableElement(event.target, pageEl, axis, delta) && canScrollInDirection(field, axis, delta)) {
+            event.preventDefault();
+            field.scrollBy(isVertical ? 0 : delta, isVertical ? delta : 0);
         }
     }
 

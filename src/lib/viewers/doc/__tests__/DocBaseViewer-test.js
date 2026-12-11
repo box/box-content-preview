@@ -4906,6 +4906,9 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 docBase.bindDOMListeners();
 
                 expect(stubs.addEventListener).toHaveBeenCalledWith('beforeinput', expect.any(Function));
+                expect(stubs.addEventListener).toHaveBeenCalledWith('wheel', docBase.handleFormFieldWheel, {
+                    passive: false,
+                });
             });
 
             test('should not add the form field listeners when read-only form fields are disabled', () => {
@@ -4913,6 +4916,11 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 docBase.bindDOMListeners();
 
                 expect(stubs.addEventListener).not.toHaveBeenCalledWith('beforeinput', expect.any(Function));
+                expect(stubs.addEventListener).not.toHaveBeenCalledWith(
+                    'wheel',
+                    docBase.handleFormFieldWheel,
+                    expect.anything(),
+                );
             });
 
             test('should not add wheel listener when pinchToZoom.enabled feature flag is false', () => {
@@ -5004,6 +5012,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 expect(stubs.removeEventListener).toBeCalledWith('keydown', docBase.handleDocElKeydown);
                 expect(stubs.removeEventListener).toBeCalledWith('scroll', docBase.throttledScrollHandler);
+                expect(stubs.removeEventListener).toHaveBeenCalledWith('wheel', docBase.handleFormFieldWheel);
                 ['beforeinput', 'copy', 'cut', 'dragstart'].forEach(eventName => {
                     expect(stubs.removeEventListener).toHaveBeenCalledWith(eventName, expect.any(Function));
                 });
@@ -5325,6 +5334,131 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 expect(dispatchCancelableEvent(field, 'beforeinput').defaultPrevented).toBe(false);
                 expect(dispatchCancelableEvent(field, 'copy').defaultPrevented).toBe(false);
+            });
+        });
+
+        describe('handleFormFieldWheel()', () => {
+            let field;
+            let regionLayerEl;
+
+            const setScrollState = ({ scrollTop = 0, clientHeight = 50, scrollHeight = 200 } = {}) => {
+                field.scrollTop = scrollTop;
+                Object.defineProperty(field, 'clientHeight', { configurable: true, value: clientHeight });
+                Object.defineProperty(field, 'scrollHeight', { configurable: true, value: scrollHeight });
+            };
+            const createWheelEvent = overrides => ({
+                clientX: 50,
+                clientY: 50,
+                ctrlKey: false,
+                deltaMode: WheelEvent.DOM_DELTA_PIXEL,
+                deltaX: 0,
+                deltaY: 30,
+                preventDefault: jest.fn(),
+                target: regionLayerEl,
+                ...overrides,
+            });
+
+            beforeEach(() => {
+                const pageEl = document.createElement('div');
+                pageEl.className = 'page';
+                pageEl.innerHTML = `
+                    <div class="annotationLayer"><section class="textWidgetAnnotation"><textarea></textarea></section></div>
+                    <div class="ba-Layer--region"></div>
+                `;
+                field = pageEl.querySelector('textarea');
+                field.scrollBy = jest.fn();
+                jest.spyOn(field, 'getBoundingClientRect').mockReturnValue({
+                    bottom: 100,
+                    left: 0,
+                    right: 100,
+                    top: 0,
+                });
+                regionLayerEl = pageEl.querySelector('.ba-Layer--region');
+                setScrollState();
+            });
+
+            test('should scroll the field under the pointer when another layer receives the wheel', () => {
+                const event = createWheelEvent();
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).toHaveBeenCalledWith(0, 30);
+                expect(event.preventDefault).toHaveBeenCalled();
+            });
+
+            test('should leave the wheel to a scrollable popup above the field', () => {
+                const replyEl = document.createElement('div');
+                replyEl.style.overflowY = 'auto';
+                Object.defineProperty(replyEl, 'clientHeight', { configurable: true, value: 50 });
+                Object.defineProperty(replyEl, 'scrollHeight', { configurable: true, value: 300 });
+                field.closest('.page').append(replyEl);
+                const event = createWheelEvent({ target: replyEl });
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).not.toHaveBeenCalled();
+                expect(event.preventDefault).not.toHaveBeenCalled();
+            });
+
+            test('should not scroll the field under an annotation popup, even when the popup cannot scroll', () => {
+                const popupEl = document.createElement('div');
+                popupEl.className = 'ba-Layer--popup';
+                popupEl.innerHTML = '<button>Post</button>';
+                field.closest('.page').append(popupEl);
+                const event = createWheelEvent({ target: popupEl.querySelector('button') });
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).not.toHaveBeenCalled();
+                expect(event.preventDefault).not.toHaveBeenCalled();
+            });
+
+            test('should scroll the field horizontally when the wheel moves mostly sideways', () => {
+                Object.defineProperty(field, 'clientWidth', { configurable: true, value: 50 });
+                Object.defineProperty(field, 'scrollWidth', { configurable: true, value: 200 });
+                docBase.handleFormFieldWheel(createWheelEvent({ deltaX: 30, deltaY: 5 }));
+
+                expect(field.scrollBy).toHaveBeenCalledWith(30, 0);
+            });
+
+            test('should let the page scroll when only the minor wheel axis can scroll the field', () => {
+                Object.defineProperty(field, 'clientWidth', { configurable: true, value: 50 });
+                Object.defineProperty(field, 'scrollWidth', { configurable: true, value: 200 });
+                setScrollState({ scrollTop: 150 });
+                const event = createWheelEvent({ deltaX: 5, deltaY: 30 });
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).not.toHaveBeenCalled();
+                expect(event.preventDefault).not.toHaveBeenCalled();
+            });
+
+            test('should let the page scroll once the field reaches its end', () => {
+                setScrollState({ scrollTop: 150 });
+                const event = createWheelEvent();
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).not.toHaveBeenCalled();
+                expect(event.preventDefault).not.toHaveBeenCalled();
+            });
+
+            test('should let the page scroll when the field does not scroll on that axis', () => {
+                field.style.overflowY = 'hidden';
+                const event = createWheelEvent();
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).not.toHaveBeenCalled();
+                expect(event.preventDefault).not.toHaveBeenCalled();
+            });
+
+            test.each`
+                scenario                                   | getOverrides
+                ${'the field receives the wheel itself'}   | ${() => ({ target: field })}
+                ${'the pointer is outside the field'}      | ${() => ({ clientX: 150 })}
+                ${'the wheel is a pinch-to-zoom gesture'}  | ${() => ({ ctrlKey: true })}
+                ${'the wheel happens outside of any page'} | ${() => ({ target: document.createElement('div') })}
+            `('should leave the wheel alone when $scenario', ({ getOverrides }) => {
+                const event = createWheelEvent(getOverrides());
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).not.toHaveBeenCalled();
+                expect(event.preventDefault).not.toHaveBeenCalled();
             });
         });
 
