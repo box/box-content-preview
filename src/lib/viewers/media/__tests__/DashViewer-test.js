@@ -1364,6 +1364,9 @@ describe('lib/viewers/media/DashViewer', () => {
                 );
             };
 
+            const setConnection = value =>
+                Object.defineProperty(navigator, 'connection', { configurable: true, value });
+
             const load = async () => {
                 dash.loadFilmStrip();
                 dash.filmstripV2Loader.loadImage = () => Promise.resolve({ naturalHeight: 720, naturalWidth: 1280 });
@@ -1418,6 +1421,18 @@ describe('lib/viewers/media/DashViewer', () => {
                 expect(startPreload).not.toBeCalled();
             });
 
+            test('should pause the preload when the connection turns constrained during playback', async () => {
+                await load();
+                const pausePreload = jest.spyOn(dash.filmstripV2Loader, 'pausePreload');
+                const startPreload = jest.spyOn(dash.filmstripV2Loader, 'startPreload');
+
+                setConnection({ saveData: true });
+                dash.mediaEl.dispatchEvent(new Event('timeupdate'));
+
+                expect(pausePreload).toBeCalledTimes(1);
+                expect(startPreload).not.toBeCalled();
+            });
+
             test('should remove the playback listeners once the preload is done', async () => {
                 stubs.fetchBlobUrl.mockImplementation(url => Promise.resolve(`blob:${url}`));
                 const removeEventListener = jest.spyOn(dash.mediaEl, 'removeEventListener');
@@ -1443,8 +1458,6 @@ describe('lib/viewers/media/DashViewer', () => {
                 dash = null;
             });
 
-            const setConnection = value =>
-                Object.defineProperty(navigator, 'connection', { configurable: true, value });
             const setPreloadMaxSheets = preloadMaxSheets => {
                 dash.options.features = { useFilmstripV2: { enabled: true, preloadMaxSheets } };
             };

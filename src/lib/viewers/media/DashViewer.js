@@ -1219,7 +1219,7 @@ class DashViewer extends VideoBaseViewer {
 
     /**
      * Runs the preload only while the sheet at the playhead is downloaded and the video is buffered well ahead,
-     * so it pauses during startup, seeks and rebuffering.
+     * so it pauses during startup, seeks and rebuffering, and when the connection becomes constrained.
      *
      * @private
      * @return {void}
@@ -1238,6 +1238,7 @@ class DashViewer extends VideoBaseViewer {
         const { buffered, currentTime, duration, seeking } = this.mediaEl;
         const isHealthy =
             !seeking &&
+            !isConstrainedConnection() &&
             loader.hasSheetAt(currentTime) &&
             getBufferedAhead(buffered, currentTime, duration) >= FILMSTRIP_V2_PRELOAD_BUFFER_S;
 
