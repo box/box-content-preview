@@ -2179,12 +2179,17 @@ describe('lib/viewers/media/DashViewer', () => {
                 expect(VideoBaseViewer.prototype.onKeydown.calledWith('Shift+ArrowRight')).toBe(true);
             });
 
-            test('should leave Cmd and Ctrl arrows to the browser', () => {
+            test.each`
+                keys                     | key                     | event
+                ${'Cmd + Left'}          | ${'Meta+ArrowLeft'}     | ${{ metaKey: true }}
+                ${'Ctrl + Right'}        | ${'Control+ArrowRight'} | ${{ ctrlKey: true }}
+                ${'Cmd + Shift + Left'}  | ${'Shift+ArrowLeft'}    | ${{ metaKey: true, shiftKey: true }}
+                ${'Cmd + Shift + Right'} | ${'Shift+ArrowRight'}   | ${{ metaKey: true, shiftKey: true }}
+            `('should leave $keys to the browser', ({ event, key }) => {
+                VideoBaseViewer.prototype.onKeydown.returns(false);
                 jest.spyOn(dash, 'getTimeFormat').mockReturnValue('frames');
 
-                dash.onKeydown('Meta+ArrowLeft');
-                dash.onKeydown('Control+ArrowRight');
-
+                expect(dash.onKeydown(key, event)).toBe(false);
                 expect(dash.frameStep).not.toBeCalled();
                 expect(dash.quickSeek).not.toBeCalled();
             });

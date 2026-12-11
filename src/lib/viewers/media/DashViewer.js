@@ -1515,9 +1515,10 @@ class DashViewer extends VideoBaseViewer {
      *
      * @override
      * @param {string} key - Keydown key
+     * @param {KeyboardEvent} [event] - Original keydown event
      * @return {boolean} Consumed or not
      */
-    onKeydown(key) {
+    onKeydown(key, event) {
         if (key === 'Shift+I' && this.player) {
             this.toggleStats();
             return true;
@@ -1533,7 +1534,8 @@ class DashViewer extends VideoBaseViewer {
             return true;
         }
 
-        if (this.isAdvancedVideoPlayer && /^(Shift\+)?Arrow(Left|Right)$/.test(key)) {
+        // decodeKeydown reports Cmd + Shift as Shift, so Cmd is read from the event
+        if (this.isAdvancedVideoPlayer && !event?.metaKey && /^(Shift\+)?Arrow(Left|Right)$/.test(key)) {
             const isShift = key.startsWith('Shift+');
             const direction = key.endsWith('Left') ? 'back' : 'forward';
 
@@ -1548,7 +1550,7 @@ class DashViewer extends VideoBaseViewer {
             }
         }
 
-        return super.onKeydown(key);
+        return super.onKeydown(key, event);
     }
 
     /**
