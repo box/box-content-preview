@@ -5447,6 +5447,15 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 expect(event.preventDefault).not.toHaveBeenCalled();
             });
 
+            test('should let the page scroll over a field that pdf.js renders hidden', () => {
+                field.closest('section').style.visibility = 'hidden';
+                const event = createWheelEvent();
+                docBase.handleFormFieldWheel(event);
+
+                expect(field.scrollBy).not.toHaveBeenCalled();
+                expect(event.preventDefault).not.toHaveBeenCalled();
+            });
+
             test.each`
                 scenario                                   | getOverrides
                 ${'the field receives the wheel itself'}   | ${() => ({ target: field })}

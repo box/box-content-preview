@@ -2336,9 +2336,11 @@ class DocBaseViewer extends BaseViewer {
         }
 
         const { clientX, clientY } = event;
-        const isFieldUnderPointer = el =>
-            el !== event.target && isPointInRect(clientX, clientY, el.getBoundingClientRect());
-        const field = [...pageEl.querySelectorAll(SCROLLABLE_FORM_FIELD_SELECTOR)].find(isFieldUnderPointer);
+        const isVisibleFieldUnderPointer = el =>
+            el !== event.target &&
+            isPointInRect(clientX, clientY, el.getBoundingClientRect()) &&
+            getComputedStyle(el).visibility !== 'hidden';
+        const field = [...pageEl.querySelectorAll(SCROLLABLE_FORM_FIELD_SELECTOR)].find(isVisibleFieldUnderPointer);
         if (!field) {
             return;
         }
