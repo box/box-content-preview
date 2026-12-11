@@ -1,3 +1,7 @@
+## 3.163.0 (2026-12-11)
+
+* feat(doc): poll the webp preload rep while the main rep converts (#2015) ([ca57a30](https://github.com/box/box-content-preview/commit/ca57a30)), closes [#2015](https://github.com/box/box-content-preview/issues/2015)
+
 ## 3.162.0 (2026-12-10)
 
 * feat(doc): render PDF form fields as scrollable read-only controls (#1974) ([6e91aad](https://github.com/box/box-content-preview/commit/6e91aad)), closes [#1974](https://github.com/box/box-content-preview/issues/1974)
