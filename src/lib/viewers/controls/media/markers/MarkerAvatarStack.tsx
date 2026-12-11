@@ -33,6 +33,7 @@ export default function MarkerAvatarStack({ markers, onMarkerClick, overlapPx, s
                     className={`bp-MarkerAvatarStack-item${
                         marker.id === selectedId ? ' bp-MarkerAvatarStack-item--selected' : ''
                     }`}
+                    data-bp-marker-id={marker.id}
                     data-bp-marker-selected={marker.id === selectedId ? '' : undefined}
                     data-resin-target="commentMarkerStackAvatar"
                     onClick={(e): void => {

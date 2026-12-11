@@ -2,6 +2,7 @@ import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import BlueprintProviders from '../../../BlueprintProviders';
+import { ControlsLayerContext } from '../../controls/controls-layer';
 import VideoControlsV2 from '../VideoControlsV2';
 import fullscreen from '../../../Fullscreen';
 import subtitles from '../../controls/media/__mocks__/subtitles';
@@ -9,6 +10,7 @@ import { AnnotationColor } from '../../../AnnotationModule';
 import { AnnotationMode } from '../../../types/annotations';
 import { Quality } from '../../controls/media/MediaSettingsMenuQuality';
 import { SUBTITLES_OFF } from '../../../constants';
+import { TimeFormat } from '../../controls/media/TimestampControl';
 
 (global as unknown as { ResizeObserver: jest.Mock }).ResizeObserver = jest.fn().mockImplementation(() => ({
     disconnect: jest.fn(),
@@ -192,6 +194,32 @@ describe('VideoControlsV2', () => {
                 screen.getByTestId('bp-TimestampControl-button').querySelector('.bp-TimestampControl-chevron'),
             ).toBeInTheDocument();
             expect(screen.queryByTestId('IconChevronDownMedium24')).not.toBeInTheDocument();
+        });
+        test('should show the remembered time format and report changes', async () => {
+            const user = userEvent.setup();
+            const onTimeFormatChange = jest.fn();
+            render(
+                <VideoControlsV2
+                    {...defaultProps}
+                    canChangeTimeFormat
+                    currentTime={65}
+                    durationTime={120}
+                    fps={24}
+                    onTimeFormatChange={onTimeFormatChange}
+                    timeFormat={TimeFormat.FRAMES}
+                />,
+            );
+
+            expect(screen.getByTestId('bp-TimestampControl-button')).toHaveTextContent('1560/2880');
+
+            await user.click(screen.getByTestId('bp-TimestampControl-button'));
+            await user.click(
+                screen
+                    .getByTestId('bp-TimestampControl-flyout')
+                    .querySelector('[data-resin-target="timeFormat-standard"]')!,
+            );
+
+            expect(onTimeFormatChange).toHaveBeenCalledWith(TimeFormat.STANDARD);
         });
     });
 
@@ -507,5 +535,72 @@ describe('VideoControlsV2', () => {
                 expect(screen.queryByTestId('bp-annotations-controls')).not.toBeInTheDocument();
             });
         });
+    });
+
+    describe('comment ranges', () => {
+        const rangeProps = { ...defaultProps, currentTime: 15, durationTime: 60 };
+
+        afterEach(() => {
+            jest.restoreAllMocks();
+        });
+
+        test('should keep the controls on screen while a range is shown', () => {
+            const release = jest.fn();
+            const holdShown = jest.fn().mockReturnValue(release);
+            const renderWithLayer = (props: Partial<React.ComponentProps<typeof VideoControlsV2>>): JSX.Element => (
+                <ControlsLayerContext.Provider value={{ holdShown, setIsEditing: jest.fn(), setIsForced: jest.fn() }}>
+                    <VideoControlsV2 {...rangeProps} {...props} />
+                </ControlsLayerContext.Provider>
+            );
+            const { rerender } = render(renderWithLayer({}));
+            expect(holdShown).not.toHaveBeenCalled();
+
+            rerender(renderWithLayer({ commentRangeDraft: { endMs: 20000, startMs: 10000 } }));
+            expect(holdShown).toHaveBeenCalledTimes(1);
+            expect(release).not.toHaveBeenCalled();
+
+            rerender(renderWithLayer({ commentRangeDraft: null }));
+            expect(release).toHaveBeenCalledTimes(1);
+        });
+
+        test('should offer Comment at the paused playhead', () => {
+            render(<VideoControlsV2 {...rangeProps} onPlayheadComment={jest.fn()} />);
+
+            expect(screen.getByTestId('bp-time-controls-playhead-comment')).toBeInTheDocument();
+        });
+
+        test('should not offer Comment in fullscreen, where the sidebar is hidden', () => {
+            jest.spyOn(fullscreen, 'isFullscreen').mockReturnValue(true);
+
+            render(<VideoControlsV2 {...rangeProps} onPlayheadComment={jest.fn()} />);
+
+            expect(screen.queryByTestId('bp-time-controls-playhead-comment')).not.toBeInTheDocument();
+        });
+
+        test.each`
+            annotationMode            | isBlueprintEnabled
+            ${AnnotationMode.DRAWING} | ${false}
+            ${AnnotationMode.REGION}  | ${false}
+            ${AnnotationMode.DRAWING} | ${true}
+            ${AnnotationMode.REGION}  | ${true}
+        `(
+            'should not offer Comment while annotating in $annotationMode mode (Blueprint: $isBlueprintEnabled)',
+            ({ annotationMode, isBlueprintEnabled }) => {
+                render(
+                    <VideoControlsV2
+                        {...rangeProps}
+                        annotationMode={annotationMode}
+                        hasDrawing
+                        hasRegion
+                        isBlueprintEnabled={isBlueprintEnabled}
+                        onPlayheadComment={jest.fn()}
+                        videoAnnotationsEnabled
+                    />,
+                    { wrapper: BlueprintProviders },
+                );
+
+                expect(screen.queryByTestId('bp-time-controls-playhead-comment')).not.toBeInTheDocument();
+            },
+        );
     });
 });

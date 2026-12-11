@@ -127,6 +127,8 @@ Selecting a ranged marker (sidebar, marker click, or deep link) draws that span 
 
 Choosing that same comment again adds `selectionSeq` on the selected marker. The viewer seeks and redraws the avatar and range when the number changes. A later feed refresh keeps the previous `selectionSeq` and does not seek again.
 
+The DASH video viewer handles the same events on its V2 controls when the `videoTimespanComments` feature is enabled, with ranges drawn on the time scrubber instead of a waveform. Dragging the scrubber always seeks, so a press never draws a range. A range starts from `comment_range_draft` (the timestamp toggle) or from Comment above the paused playhead, which draws a collapsed range whose handles drag out into a span. Unselected ranged comments show as dim spans that brighten while their avatar is hovered, and the controls stay visible while a range is shown. An open range shows Comment and an X, and a press on the scrubber outside it clears it. Comment is hidden in fullscreen and while annotating. An open range loops playback the same way audio does, and selecting a ranged comment draws it read-only. The video viewer does not seek on `comment_markers`.
+
 ## Methods
 
 The following methods are available for the MP3 viewer.

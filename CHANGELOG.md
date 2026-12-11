@@ -1,3 +1,11 @@
+## 3.164.0 (2026-12-11)
+
+* feat(video): add comment range drawing to the video scrubber (#2017) ([ce4b7c5](https://github.com/box/box-content-preview/commit/ce4b7c5)), closes [#2017](https://github.com/box/box-content-preview/issues/2017)
+* feat(video): draw the seek overlay from filmstrip_v2 sheets (#2013) ([1afb0a3](https://github.com/box/box-content-preview/commit/1afb0a3)), closes [#2013](https://github.com/box/box-content-preview/issues/2013)
+* feat(video): remember the time format in the V2 video player (#2019) ([dfa8892](https://github.com/box/box-content-preview/commit/dfa8892)), closes [#2019](https://github.com/box/box-content-preview/issues/2019)
+* feat(video): step arrow keys by frames in timecode and frames formats (#2020) ([67f40c6](https://github.com/box/box-content-preview/commit/67f40c6)), closes [#2020](https://github.com/box/box-content-preview/issues/2020)
+* feat(video): wire timespan comment ranges into the video viewer (#2018) ([2904e83](https://github.com/box/box-content-preview/commit/2904e83)), closes [#2018](https://github.com/box/box-content-preview/issues/2018)
+
 ## 3.163.0 (2026-12-11)
 
 * feat(doc): poll the webp preload rep while the main rep converts (#2015) ([ca57a30](https://github.com/box/box-content-preview/commit/ca57a30)), closes [#2015](https://github.com/box/box-content-preview/issues/2015)

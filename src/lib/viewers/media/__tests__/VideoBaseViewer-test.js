@@ -2758,4 +2758,289 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             );
         });
     });
+
+    describe('comment ranges', () => {
+        beforeEach(() => {
+            videoBase.useReactControls = jest.fn().mockReturnValue(true);
+            videoBase.isVideoPlayerV2 = true;
+            jest.spyOn(videoBase, 'featureEnabled').mockImplementation(
+                flag => flag === 'videoTimespanComments.enabled',
+            );
+            videoBase.options.file = { id: 1, permissions: { can_comment: true } };
+            videoBase.renderUI = jest.fn();
+            jest.spyOn(videoBase, 'emit');
+            Object.defineProperty(videoBase.mediaEl, 'duration', { configurable: true, value: 60 });
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        describe('getCommentRangeProps()', () => {
+            test('should return nothing when the V2 controls are off', () => {
+                videoBase.isVideoPlayerV2 = false;
+
+                expect(videoBase.getCommentRangeProps()).toEqual({});
+            });
+
+            test('should return nothing when timespan comments are off', () => {
+                videoBase.featureEnabled.mockReturnValue(false);
+
+                expect(videoBase.getCommentRangeProps()).toEqual({});
+            });
+
+            test('should hide Comment without can_comment', () => {
+                videoBase.options.file = { id: 1, permissions: { can_comment: false } };
+                videoBase.userRequestedPlay = true;
+
+                const props = videoBase.getCommentRangeProps();
+
+                expect(props.onCommentRangeDragCreate).toBeUndefined();
+                expect(props.onPlayheadComment).toBeUndefined();
+                expect(props.onCommentRangeChange).toBe(videoBase.handleCommentRangeChange);
+            });
+
+            test('should hide the playhead Comment until playback starts or the user seeks', () => {
+                expect(videoBase.getCommentRangeProps().onPlayheadComment).toBeUndefined();
+
+                videoBase.userRequestedPlay = true;
+
+                expect(videoBase.getCommentRangeProps().onPlayheadComment).toBe(videoBase.handlePlayheadComment);
+            });
+        });
+
+        describe('loadUIReact()', () => {
+            test('should listen for sidebar drafts', () => {
+                videoBase.addListener = jest.fn();
+                videoBase.mediaContainerEl = document.createElement('div');
+
+                videoBase.loadUIReact();
+
+                expect(videoBase.addListener).toHaveBeenCalledWith(
+                    'comment_range_draft',
+                    videoBase.handleCommentRangeDraft,
+                );
+                expect(videoBase.addListener).toHaveBeenCalledWith(
+                    'comment_range_draft_clear',
+                    videoBase.handleCommentRangeDraftClear,
+                );
+            });
+
+            test('should not listen for drafts when the V2 controls are off', () => {
+                videoBase.isVideoPlayerV2 = false;
+                videoBase.addListener = jest.fn();
+                videoBase.mediaContainerEl = document.createElement('div');
+
+                videoBase.loadUIReact();
+
+                expect(videoBase.addListener).not.toHaveBeenCalledWith('comment_range_draft', expect.anything());
+            });
+        });
+
+        describe('handleCommentRangeDraft()', () => {
+            test('should draw the sidebar draft', () => {
+                videoBase.handleCommentRangeDraft({ endMs: null, startMs: 5000 });
+
+                expect(videoBase.commentRangeDraft).toEqual({ endMs: null, startMs: 5000 });
+                expect(videoBase.renderUI).toHaveBeenCalled();
+            });
+
+            test('should ignore an invalid draft or one that arrives mid-drag', () => {
+                videoBase.handleCommentRangeDraft({ endMs: 1000, startMs: 5000 });
+                expect(videoBase.commentRangeDraft).toBeNull();
+
+                videoBase.isCommentRangeDragging = true;
+                videoBase.handleCommentRangeDraft({ endMs: null, startMs: 5000 });
+                expect(videoBase.commentRangeDraft).toBeNull();
+            });
+
+            test('should keep a drawn span when the toggle sends the playhead', () => {
+                videoBase.commentRangeDraft = { endMs: 9000, startMs: 4000 };
+
+                videoBase.handleCommentRangeDraft({ endMs: null, startMs: 6000 });
+
+                expect(videoBase.commentRangeDraft).toEqual({ endMs: 9000, startMs: 4000 });
+                expect(videoBase.emit).toHaveBeenCalledWith('comment_range_draft_change', {
+                    endMs: 9000,
+                    startMs: 4000,
+                });
+            });
+
+            test('should drop a draft on clear', () => {
+                videoBase.handleCommentRangeDraft({ endMs: null, startMs: 5000 });
+
+                videoBase.handleCommentRangeDraftClear();
+
+                expect(videoBase.commentRangeDraft).toBeNull();
+            });
+        });
+
+        describe('handlePlayheadComment()', () => {
+            test('should start a point draft at the paused playhead and ask the sidebar to compose', () => {
+                videoBase.mediaEl.currentTime = 12.3456;
+
+                videoBase.handlePlayheadComment();
+
+                expect(videoBase.commentRangeDraft).toEqual({ endMs: null, startMs: 12345 });
+                expect(videoBase.emit).toHaveBeenCalledWith('comment_range_compose', { startMs: 12345 });
+            });
+
+            test('should not replace an open span', () => {
+                videoBase.commentRangeDraft = { endMs: 9000, startMs: 4000 };
+
+                videoBase.handlePlayheadComment();
+
+                expect(videoBase.commentRangeDraft).toEqual({ endMs: 9000, startMs: 4000 });
+                expect(videoBase.emit).not.toHaveBeenCalledWith('comment_range_compose', expect.anything());
+            });
+        });
+
+        describe('handleCommentRangeChange()', () => {
+            test('should report a resized span once the toggle is on', () => {
+                videoBase.handleCommentRangeDraft({ endMs: null, startMs: 5000 });
+
+                videoBase.handleCommentRangeChange({ endMs: 8000, startMs: 5000 });
+
+                expect(videoBase.commentRangeDraft).toEqual({ endMs: 8000, startMs: 5000 });
+                expect(videoBase.emit).toHaveBeenCalledWith('comment_range_draft_change', {
+                    endMs: 8000,
+                    startMs: 5000,
+                });
+            });
+
+            test('should send the span when Comment is pressed', () => {
+                videoBase.handleCommentRangeChange({ endMs: 8000, startMs: 5000 });
+
+                videoBase.handleCommentRangeDragCreate();
+
+                expect(videoBase.emit).toHaveBeenCalledWith('comment_range_compose', { endMs: 8000, startMs: 5000 });
+            });
+        });
+
+        describe('handleCommentRangeClear()', () => {
+            test('should tell the sidebar to uncheck the toggle when the draft was its value', () => {
+                videoBase.handleCommentRangeDraft({ endMs: 8000, startMs: 5000 });
+
+                videoBase.handleCommentRangeClear();
+
+                expect(videoBase.commentRangeDraft).toBeNull();
+                expect(videoBase.emit).toHaveBeenCalledWith('comment_range_draft_dismiss');
+            });
+
+            test('should drop a viewed span', () => {
+                videoBase.commentRangeReadOnly = { endMs: 8000, startMs: 5000 };
+
+                videoBase.handleCommentRangeClear();
+
+                expect(videoBase.commentRangeReadOnly).toBeNull();
+                expect(videoBase.renderUI).toHaveBeenCalled();
+            });
+        });
+
+        describe('selected comments', () => {
+            test('should show the span of a clicked ranged comment', () => {
+                jest.spyOn(videoBase.mediaEl, 'pause').mockImplementation();
+
+                videoBase.handleCommentMarkerClick({ endTime: 8, id: '1', time: 5, type: 'comment' });
+
+                expect(videoBase.commentRangeReadOnly).toEqual({ endMs: 8000, startMs: 5000 });
+            });
+
+            test('should show the span of a comment the sidebar selects, and drop it when the comment is gone', () => {
+                videoBase.handleCommentMarkersUpdated([{ endTime: 8, id: '1', isSelected: true, time: 5 }]);
+                expect(videoBase.commentRangeReadOnly).toEqual({ endMs: 8000, startMs: 5000 });
+
+                videoBase.handleCommentMarkersUpdated([{ endTime: 8, id: '1', time: 5 }]);
+                expect(videoBase.commentRangeReadOnly).toEqual({ endMs: 8000, startMs: 5000 });
+
+                videoBase.handleCommentMarkersUpdated([]);
+                expect(videoBase.commentRangeReadOnly).toBeNull();
+            });
+        });
+
+        describe('playback inside an open range', () => {
+            test('should keep seeks inside the range', () => {
+                videoBase.commentRangeDraft = { endMs: 8000, startMs: 5000 };
+
+                videoBase.setMediaTime(20);
+
+                expect(videoBase.mediaEl.currentTime).toBe(8);
+            });
+
+            test('should start from the range start when the playhead is outside it', () => {
+                jest.spyOn(videoBase.mediaEl, 'play').mockResolvedValue();
+                videoBase.commentRangeDraft = { endMs: 8000, startMs: 5000 };
+                videoBase.mediaEl.currentTime = 30;
+
+                videoBase.play();
+
+                expect(videoBase.mediaEl.currentTime).toBe(5);
+            });
+
+            test('should wrap to the start when playback reaches the end', () => {
+                jest.useFakeTimers();
+                Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: false });
+                Object.defineProperty(videoBase.mediaEl, 'playbackRate', { configurable: true, value: 1 });
+                videoBase.commentRangeDraft = { endMs: 8000, startMs: 5000 };
+                videoBase.mediaEl.currentTime = 6;
+
+                videoBase.scheduleCommentRangeLoopWrap();
+                videoBase.mediaEl.currentTime = 8;
+                jest.advanceTimersByTime(2000);
+
+                expect(videoBase.mediaEl.currentTime).toBe(5);
+            });
+
+            test('should wait for the end again when a rebuffer stalled the playhead', () => {
+                jest.useFakeTimers();
+                Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: false });
+                Object.defineProperty(videoBase.mediaEl, 'playbackRate', { configurable: true, value: 1 });
+                videoBase.commentRangeDraft = { endMs: 8000, startMs: 5000 };
+                videoBase.mediaEl.currentTime = 6;
+
+                videoBase.scheduleCommentRangeLoopWrap();
+                videoBase.mediaEl.currentTime = 7;
+                jest.advanceTimersByTime(2000);
+
+                expect(videoBase.mediaEl.currentTime).toBe(7);
+
+                videoBase.mediaEl.currentTime = 8;
+                jest.advanceTimersByTime(1000);
+
+                expect(videoBase.mediaEl.currentTime).toBe(5);
+            });
+
+            test('should restart at the range start when a range rounded past the duration ends the file', () => {
+                jest.spyOn(videoBase.mediaEl, 'play').mockResolvedValue();
+                videoBase.commentRangeDraft = { endMs: 60000.4, startMs: 5000 };
+                Object.defineProperty(videoBase.mediaEl, 'duration', { configurable: true, value: 60 });
+                videoBase.mediaEl.currentTime = 60;
+
+                videoBase.play();
+
+                expect(videoBase.mediaEl.currentTime).toBe(5);
+            });
+
+            test('should replay the range instead of ending when it ends at the end of the file', () => {
+                jest.spyOn(videoBase, 'play').mockResolvedValue();
+                videoBase.commentRangeDraft = { endMs: 60000, startMs: 5000 };
+
+                videoBase.mediaendHandler();
+
+                expect(videoBase.play).toHaveBeenCalled();
+            });
+
+            test('should absorb a failed replay at the end of the file', async () => {
+                const replay = Promise.reject(new Error('play failed'));
+                const catchSpy = jest.spyOn(replay, 'catch');
+                jest.spyOn(videoBase, 'play').mockReturnValue(replay);
+                videoBase.commentRangeDraft = { endMs: 60000, startMs: 5000 };
+
+                videoBase.mediaendHandler();
+                await Promise.resolve();
+
+                expect(catchSpy).toHaveBeenCalled();
+            });
+        });
+    });
 });

@@ -7,7 +7,7 @@ import MediaSettings, { Props as MediaSettingsProps } from '../controls/media/Me
 import MediaSettingsV2 from '../controls/media/MediaSettingsV2';
 import PlayPauseButton from '../controls/media/PlayPauseButton';
 import SkipButton from '../controls/media/SkipButton';
-import TimestampControl from '../controls/media/TimestampControl';
+import TimestampControl, { TimeFormat } from '../controls/media/TimestampControl';
 import SubtitlesToggle, { Props as SubtitlesToggleProps } from '../controls/media/SubtitlesToggle';
 import TimeControlsV2, { Props as TimeControlsProps } from '../controls/media/TimeControlsV2';
 import VolumeControls, { Props as VolumeControlsProps } from '../controls/media/VolumeControls';
@@ -23,6 +23,7 @@ import AnnotationsToggleV2 from '../controls/annotations/AnnotationsToggleV2';
 import ColorPickerControlV2 from '../controls/color-picker/ColorPickerControlV2';
 import DrawingControls from '../controls/annotations/DrawingControls';
 import useFullscreen from '../controls/hooks/useFullscreen';
+import { ControlsLayerContext } from '../controls/controls-layer';
 import { ActiveAnnotationMode } from '../controls/annotations/annotationModeIcons';
 import ExperiencesProvider from '../controls/experiences';
 import { Experiences } from '../../types/targeting';
@@ -48,9 +49,11 @@ export type Props = DurationLabelsProps &
         onAnnotationModeEscape: () => void;
         onAnnotationColorChange: (color: string) => void;
         onPlayPause: (isPlaying: boolean) => void;
+        onTimeFormatChange?: (format: TimeFormat) => void;
         onVrToggle?: () => void;
         isBlueprintEnabled?: boolean;
         isVrShown?: boolean;
+        timeFormat?: TimeFormat;
         videoAnnotationsEnabled?: boolean;
     };
 
@@ -63,6 +66,9 @@ export default function VideoControlsV2({
     autoplay,
     bufferedRange,
     commentMarkers,
+    commentRangeDraft = null,
+    hasCommentRanges = false,
+    commentRangeReadOnly = null,
     currentTime = 0,
     durationTime = 0,
     experiences,
@@ -82,6 +88,10 @@ export default function VideoControlsV2({
     mediaEl,
     movePlayback,
     onCommentMarkerClick,
+    onCommentRangeChange,
+    onCommentRangeClear,
+    onCommentRangeDragChange,
+    onCommentRangeDragCreate,
     onFullscreenToggle,
     onAnnotationColorChange,
     onAnnotationModeClick,
@@ -92,6 +102,7 @@ export default function VideoControlsV2({
     onHoverTimeChange,
     onMuteChange,
     onPlayPause,
+    onPlayheadComment,
     onPlayNextChange,
     onQualityChange,
     onRateChange,
@@ -102,6 +113,7 @@ export default function VideoControlsV2({
     onSubtitleChange,
     onSubtitlesToggle,
     onTimeChange,
+    onTimeFormatChange,
     onVolumeChange,
     onVrToggle,
     playNext,
@@ -111,10 +123,13 @@ export default function VideoControlsV2({
     subtitles = [],
     isBlueprintEnabled = false,
     isVrShown = false,
+    timeFormat,
     videoAnnotationsEnabled = false,
     volume,
 }: Props): JSX.Element {
     const isFullscreen = useFullscreen();
+    const { holdShown } = React.useContext(ControlsLayerContext);
+    const isCommentRangeShown = commentRangeDraft != null || commentRangeReadOnly != null;
 
     // Listed in the palette's button order, which is also the order the toggle falls back to
     const annotationModes: ActiveAnnotationMode[] = [];
@@ -176,6 +191,12 @@ export default function VideoControlsV2({
         };
     }, [isAnnotating, isPaletteDismissed]);
 
+    // An auto-hidden scrubber would take the range and its handles with it.
+    React.useEffect(() => (isCommentRangeShown ? holdShown() : undefined), [holdShown, isCommentRangeShown]);
+
+    // The sidebar that takes the comment is hidden in fullscreen and while annotating.
+    const canStartComment = !isFullscreen && !(videoAnnotationsEnabled && annotationMode !== AnnotationMode.NONE);
+
     return (
         <ExperiencesProvider experiences={experiences}>
             <div
@@ -191,6 +212,9 @@ export default function VideoControlsV2({
                     aspectRatio={aspectRatio}
                     bufferedRange={bufferedRange}
                     commentMarkers={commentMarkers}
+                    commentRangeDraft={commentRangeDraft}
+                    hasCommentRanges={hasCommentRanges}
+                    commentRangeReadOnly={commentRangeReadOnly}
                     currentTime={currentTime}
                     durationTime={durationTime}
                     filmstripInterval={filmstripInterval}
@@ -198,8 +222,14 @@ export default function VideoControlsV2({
                     filmstripUrl={filmstripUrl}
                     fps={fps}
                     isBlueprintEnabled={isBlueprintEnabled}
+                    isPlaying={isPlaying}
                     onCommentMarkerClick={onCommentMarkerClick}
+                    onCommentRangeChange={onCommentRangeChange}
+                    onCommentRangeClear={onCommentRangeClear}
+                    onCommentRangeDragChange={onCommentRangeDragChange}
+                    onCommentRangeDragCreate={canStartComment ? onCommentRangeDragCreate : undefined}
                     onHoverTimeChange={onHoverTimeChange}
+                    onPlayheadComment={canStartComment ? onPlayheadComment : undefined}
                     onScrub={onScrub}
                     onScrubEnd={onScrubEnd}
                     onScrubStart={onScrubStart}
@@ -240,6 +270,8 @@ export default function VideoControlsV2({
                             isBlueprintEnabled={isBlueprintEnabled}
                             isNarrowWidth={isNarrowVideo}
                             mediaEl={mediaEl}
+                            onTimeFormatChange={onTimeFormatChange}
+                            timeFormat={timeFormat}
                         />
                     </div>
                     <div className="bp-VideoControlsV2-group bp-VideoControlsV2-group--right">
