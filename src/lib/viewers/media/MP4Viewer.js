@@ -141,6 +141,8 @@ class MP4Viewer extends VideoBaseViewer {
             onTimeChange: this.handleTimeupdateFromMediaControls,
             onVolumeChange: this.setVolume,
             rate: this.getRate(),
+            shuttleDirection: this.shuttleDirection,
+            shuttleRate: this.shuttleRate,
             videoAnnotationsEnabled: annotationsEnabled,
             volume: this.mediaEl.volume,
         };

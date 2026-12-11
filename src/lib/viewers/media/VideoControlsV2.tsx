@@ -1,5 +1,6 @@
 import React from 'react';
 import classNames from 'classnames';
+import { createPortal } from 'react-dom';
 import { Toolbar } from '@box/blueprint-web';
 import { Props as DurationLabelsProps } from '../controls/media/DurationLabels';
 
@@ -13,6 +14,8 @@ import TimeControlsV2, { Props as TimeControlsProps } from '../controls/media/Ti
 import VolumeControls, { Props as VolumeControlsProps } from '../controls/media/VolumeControls';
 import VideoFullscreenButton from '../controls/media/VideoFullscreenButton';
 import VrToggleControlV2 from '../controls/box3d/VrToggleControlV2';
+import WaveformShuttleIndicator from './waveform/WaveformShuttleIndicator';
+import { ShuttleDirection } from './waveform/types';
 import { ANNOTATION_COLORS } from '../../AnnotationModule';
 import { SUBTITLES_OFF } from '../../constants';
 import { AnnotationMode } from '../../types/annotations';
@@ -51,6 +54,8 @@ export type Props = DurationLabelsProps &
         onVrToggle?: () => void;
         isBlueprintEnabled?: boolean;
         isVrShown?: boolean;
+        shuttleDirection?: ShuttleDirection | null;
+        shuttleRate?: number;
         videoAnnotationsEnabled?: boolean;
     };
 
@@ -107,6 +112,8 @@ export default function VideoControlsV2({
     playNext,
     quality,
     rate,
+    shuttleDirection = null,
+    shuttleRate = 0,
     subtitle,
     subtitles = [],
     isBlueprintEnabled = false,
@@ -175,6 +182,9 @@ export default function VideoControlsV2({
             toggleEl.removeEventListener('pointerenter', handleRestore);
         };
     }, [isAnnotating, isPaletteDismissed]);
+
+    // Shown over the video rather than in the controls, which auto-hide while the video scans
+    const shuttleIndicatorEl = mediaEl?.parentElement;
 
     return (
         <ExperiencesProvider experiences={experiences}>
@@ -371,6 +381,17 @@ export default function VideoControlsV2({
                     </div>
                 </div>
             </div>
+            {shuttleIndicatorEl &&
+                shuttleDirection &&
+                shuttleRate > 0 &&
+                createPortal(
+                    <WaveformShuttleIndicator
+                        direction={shuttleDirection}
+                        isBlueprintEnabled={isBlueprintEnabled}
+                        rate={shuttleRate}
+                    />,
+                    shuttleIndicatorEl,
+                )}
         </ExperiencesProvider>
     );
 }

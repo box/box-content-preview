@@ -195,6 +195,36 @@ describe('VideoControlsV2', () => {
         });
     });
 
+    describe('shuttle', () => {
+        const renderWithVideo = (props = {}) => {
+            const containerEl = document.createElement('div');
+            const mediaEl = document.createElement('video');
+            containerEl.appendChild(mediaEl);
+            document.body.appendChild(containerEl);
+            render(<VideoControlsV2 {...defaultProps} mediaEl={mediaEl} {...props} />);
+            return containerEl;
+        };
+
+        test('should show the scan speed over the video like the audio player', () => {
+            const containerEl = renderWithVideo({ shuttleDirection: 'reverse', shuttleRate: 4 });
+
+            const indicator = screen.getByTestId('bp-waveform-shuttle');
+            expect(indicator).toHaveTextContent('4x');
+            expect(indicator).toHaveClass('bp-is-reverse');
+            expect(containerEl).toContainElement(indicator);
+
+            containerEl.remove();
+        });
+
+        test('should not show the scan speed when not scanning', () => {
+            const containerEl = renderWithVideo();
+
+            expect(screen.queryByTestId('bp-waveform-shuttle')).not.toBeInTheDocument();
+
+            containerEl.remove();
+        });
+    });
+
     describe('volume controls', () => {
         test('should render volume and respond to mute click', async () => {
             const user = userEvent.setup();
