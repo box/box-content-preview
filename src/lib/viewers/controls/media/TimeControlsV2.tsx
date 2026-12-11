@@ -152,7 +152,7 @@ export default function TimeControlsV2({
             return;
         }
         const { target } = event;
-        if (target instanceof Element && target.closest('.bp-WaveformRange-handle, .bp-WaveformRange-comment')) {
+        if (target instanceof Element && target.closest('[data-range-control]')) {
             return;
         }
         const pointerX = event.clientX - scrubberEl.getBoundingClientRect().left;

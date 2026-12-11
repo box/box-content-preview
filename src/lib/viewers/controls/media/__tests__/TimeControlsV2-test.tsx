@@ -521,6 +521,24 @@ describe('TimeControlsV2', () => {
             expect(onCommentRangeClear).toHaveBeenCalledTimes(1);
         });
 
+        test('should keep an open range on a press on its handle', () => {
+            const onCommentRangeClear = jest.fn();
+            render(
+                <TimeControlsV2
+                    {...rangeProps}
+                    commentRangeDraft={{ endMs: 20000, startMs: 10000 }}
+                    onCommentRangeClear={onCommentRangeClear}
+                />,
+            );
+
+            const handle = screen.getByTestId('bp-waveform-range-handle-end');
+            handle.setPointerCapture = jest.fn();
+
+            fireEvent(handle, new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 400 }));
+
+            expect(onCommentRangeClear).not.toHaveBeenCalled();
+        });
+
         describe('playhead Comment', () => {
             test('should show at the paused playhead and start a comment', async () => {
                 const onPlayheadComment = jest.fn();

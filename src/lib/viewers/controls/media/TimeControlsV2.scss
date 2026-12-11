@@ -97,7 +97,7 @@
 .bp-TimeControlsV2--ranges {
     .bp-TimeControlsV2-marker > .bp-MarkerAvatar,
     .bp-MarkerAvatarStack {
-        bottom: calc(100% + 12px);
+        bottom: calc(100% + var(--bp-space-030, 12px));
     }
 }
 
@@ -108,8 +108,8 @@
     bottom: 100%;
     left: 50%;
     transform: translateX(-50%);
-    width: 2px;
-    height: 12px;
+    width: var(--bp-size-005, 2px);
+    height: var(--bp-space-030, 12px);
     background: inherit;
 }
 
@@ -121,18 +121,18 @@
     top: 50%;
     transform: translateY(-50%);
     box-sizing: border-box;
-    height: 20px;
-    border: 1px solid rgb(255 255 255 / 25%);
-    border-radius: 6px;
-    background: rgb(255 255 255 / 6%);
+    height: var(--bp-size-050, 20px);
+    border: var(--bp-border-01, 1px) solid var(--bp-white-opacity-24, rgb(255 255 255 / 24%));
+    border-radius: var(--bp-radius-03, 6px);
+    background: var(--bp-white-opacity-08, rgb(255 255 255 / 8%));
     transition:
-        border-color 150ms ease-out,
-        background-color 150ms ease-out;
+        border-color var(--bp-duration-medium, 150ms) ease-out,
+        background-color var(--bp-duration-medium, 150ms) ease-out;
 }
 
 .bp-TimeControlsV2-ghostRange--hover {
-    border-color: rgb(255 255 255 / 70%);
-    background: rgb(255 255 255 / 16%);
+    border-color: var(--bp-white-opacity-70, rgb(255 255 255 / 70%));
+    background: var(--bp-white-opacity-16, rgb(255 255 255 / 16%));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -146,23 +146,23 @@
     z-index: 4;
 
     .bp-WaveformRange-region {
-        height: 20px;
-        border-radius: 6px;
+        height: var(--bp-size-050, 20px);
+        border-radius: var(--bp-radius-03, 6px);
     }
 
     .bp-WaveformRange-handle {
-        height: 32px;
+        height: var(--bp-size-080, 32px);
     }
 
     // A selected comment's range, brighter than a hovered ghost range.
     &[data-readonly='true'] .bp-WaveformRange-region {
-        border-color: $white;
-        background: rgb(255 255 255 / 24%);
+        border-color: var(--bp-gray-white, #{$white});
+        background: var(--bp-white-opacity-24, rgb(255 255 255 / 24%));
     }
 
     .bp-WaveformRange-tooltip {
         top: auto;
-        bottom: calc(100% + 12px);
+        bottom: calc(100% + var(--bp-space-030, 12px));
         margin-top: 0;
     }
 }
@@ -171,7 +171,7 @@
 .bp-WaveformRange--scrubber .bp-WaveformRange-comment,
 .bp-TimeControlsV2 .bp-TimeControlsV2-playheadComment {
     top: auto;
-    bottom: calc(100% + 34px);
+    bottom: calc(100% + var(--bp-space-080, 32px) + 2px);
     transform: translateX(-50%);
     animation-name: bp-TimeControlsV2-commentIn;
 }
@@ -182,7 +182,7 @@
 
 @keyframes bp-TimeControlsV2-commentIn {
     from {
-        transform: translate(-50%, 8px);
+        transform: translate(-50%, var(--bp-space-020, 8px));
         opacity: 0;
     }
 
