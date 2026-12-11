@@ -38,6 +38,15 @@ class MP4Viewer extends VideoBaseViewer {
         this.renderUI();
     }
 
+    /**
+     * These controls draw no comment markers, so they draw no comment ranges either.
+     *
+     * @override
+     */
+    isCommentRangeEnabled() {
+        return false;
+    }
+
     load() {
         const rep = this.options.representation;
         if (rep && rep.representation === PRELOAD_REP_NAME) {

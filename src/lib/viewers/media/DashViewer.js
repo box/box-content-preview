@@ -1789,6 +1789,7 @@ class DashViewer extends VideoBaseViewer {
                 <VideoControlsV2
                     commentMarkers={this.commentMarkers}
                     onCommentMarkerClick={this.handleCommentMarkerClick}
+                    {...this.getCommentRangeProps()}
                     {...sharedProps}
                     {...this.getVideoControlsV2Props()}
                     onPlayNextChange={this.setPlayNext}
