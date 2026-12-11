@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import noop from 'lodash/noop';
 import throttle from 'lodash/throttle';
 import {
+    ADVANCED_VIDEO_PLAYER,
     ANNOTATOR_EVENT,
     CLASS_DARK,
     CLASS_HIDDEN,
@@ -98,6 +99,7 @@ class VideoBaseViewer extends MediaBaseViewer {
 
         this.isVideoPlayerV2 = this.featureEnabled('videoPlayerV2.enabled') && this.supportsVideoPlayerV2();
         this.isVideoPosterEarlyPaint = this.isVideoPlayerV2 && this.featureEnabled('videoPosterEarlyPaint.enabled');
+        this.isAdvancedVideoPlayer = this.isVideoPlayerV2 && this.featureEnabled(ADVANCED_VIDEO_PLAYER);
         if (this.isVideoPlayerV2) {
             this.wrapperEl.classList.add('bp-media--v2');
             this.mediaContainerEl.classList.add('bp-media-container--v2');
