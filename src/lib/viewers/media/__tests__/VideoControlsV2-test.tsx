@@ -9,6 +9,7 @@ import { AnnotationColor } from '../../../AnnotationModule';
 import { AnnotationMode } from '../../../types/annotations';
 import { Quality } from '../../controls/media/MediaSettingsMenuQuality';
 import { SUBTITLES_OFF } from '../../../constants';
+import { TimeFormat } from '../../controls/media/TimestampControl';
 
 (global as unknown as { ResizeObserver: jest.Mock }).ResizeObserver = jest.fn().mockImplementation(() => ({
     disconnect: jest.fn(),
@@ -192,6 +193,32 @@ describe('VideoControlsV2', () => {
                 screen.getByTestId('bp-TimestampControl-button').querySelector('.bp-TimestampControl-chevron'),
             ).toBeInTheDocument();
             expect(screen.queryByTestId('IconChevronDownMedium24')).not.toBeInTheDocument();
+        });
+        test('should show the remembered time format and report changes', async () => {
+            const user = userEvent.setup();
+            const onTimeFormatChange = jest.fn();
+            render(
+                <VideoControlsV2
+                    {...defaultProps}
+                    canChangeTimeFormat
+                    currentTime={65}
+                    durationTime={120}
+                    fps={24}
+                    onTimeFormatChange={onTimeFormatChange}
+                    timeFormat={TimeFormat.FRAMES}
+                />,
+            );
+
+            expect(screen.getByTestId('bp-TimestampControl-button')).toHaveTextContent('1560/2880');
+
+            await user.click(screen.getByTestId('bp-TimestampControl-button'));
+            await user.click(
+                screen
+                    .getByTestId('bp-TimestampControl-flyout')
+                    .querySelector('[data-resin-target="timeFormat-standard"]')!,
+            );
+
+            expect(onTimeFormatChange).toHaveBeenCalledWith(TimeFormat.STANDARD);
         });
     });
 

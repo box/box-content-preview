@@ -290,6 +290,31 @@ describe('lib/viewers/media/MediaBaseViewer', () => {
         });
     });
 
+    describe('time format', () => {
+        test('should save the time format to the cache and re-render', () => {
+            jest.spyOn(media.cache, 'set');
+            jest.spyOn(media, 'renderUI');
+
+            media.setTimeFormat('timecode');
+
+            expect(media.cache.set).toBeCalledWith('media-time-format', 'timecode', true);
+            expect(media.renderUI).toBeCalled();
+        });
+
+        test.each`
+            cached        | expected
+            ${'timecode'} | ${'timecode'}
+            ${'frames'}   | ${'frames'}
+            ${undefined}  | ${'standard'}
+            ${'bogus'}    | ${'standard'}
+        `('should return $expected when $cached is cached', ({ cached, expected }) => {
+            jest.spyOn(media.cache, 'get').mockReturnValue(cached);
+
+            expect(media.getTimeFormat()).toBe(expected);
+            expect(media.cache.get).toBeCalledWith('media-time-format');
+        });
+    });
+
     describe('handleRate()', () => {
         test('should emit speed change if speed has changed', () => {
             const speed = 2;

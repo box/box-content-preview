@@ -7,7 +7,7 @@ import MediaSettings, { Props as MediaSettingsProps } from '../controls/media/Me
 import MediaSettingsV2 from '../controls/media/MediaSettingsV2';
 import PlayPauseButton from '../controls/media/PlayPauseButton';
 import SkipButton from '../controls/media/SkipButton';
-import TimestampControl from '../controls/media/TimestampControl';
+import TimestampControl, { TimeFormat } from '../controls/media/TimestampControl';
 import SubtitlesToggle, { Props as SubtitlesToggleProps } from '../controls/media/SubtitlesToggle';
 import TimeControlsV2, { Props as TimeControlsProps } from '../controls/media/TimeControlsV2';
 import VolumeControls, { Props as VolumeControlsProps } from '../controls/media/VolumeControls';
@@ -48,9 +48,11 @@ export type Props = DurationLabelsProps &
         onAnnotationModeEscape: () => void;
         onAnnotationColorChange: (color: string) => void;
         onPlayPause: (isPlaying: boolean) => void;
+        onTimeFormatChange?: (format: TimeFormat) => void;
         onVrToggle?: () => void;
         isBlueprintEnabled?: boolean;
         isVrShown?: boolean;
+        timeFormat?: TimeFormat;
         videoAnnotationsEnabled?: boolean;
     };
 
@@ -102,6 +104,7 @@ export default function VideoControlsV2({
     onSubtitleChange,
     onSubtitlesToggle,
     onTimeChange,
+    onTimeFormatChange,
     onVolumeChange,
     onVrToggle,
     playNext,
@@ -111,6 +114,7 @@ export default function VideoControlsV2({
     subtitles = [],
     isBlueprintEnabled = false,
     isVrShown = false,
+    timeFormat,
     videoAnnotationsEnabled = false,
     volume,
 }: Props): JSX.Element {
@@ -240,6 +244,8 @@ export default function VideoControlsV2({
                             isBlueprintEnabled={isBlueprintEnabled}
                             isNarrowWidth={isNarrowVideo}
                             mediaEl={mediaEl}
+                            onTimeFormatChange={onTimeFormatChange}
+                            timeFormat={timeFormat}
                         />
                     </div>
                     <div className="bp-VideoControlsV2-group bp-VideoControlsV2-group--right">
