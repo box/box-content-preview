@@ -540,6 +540,19 @@ describe('TimeControlsV2', () => {
                 expect(screen.getByTestId('bp-time-controls-playhead-comment-toolbar')).toBeInTheDocument();
             });
 
+            test.each([' ', 'Enter'])('should keep %p from reaching the media shortcuts', key => {
+                const onParentKeyDown = jest.fn();
+                render(
+                    <div onKeyDown={onParentKeyDown} role="presentation">
+                        <TimeControlsV2 {...rangeProps} onPlayheadComment={jest.fn()} />
+                    </div>,
+                );
+
+                fireEvent.keyDown(screen.getByTestId('bp-time-controls-playhead-comment'), { key });
+
+                expect(onParentKeyDown).not.toHaveBeenCalled();
+            });
+
             test.each`
                 name                 | props
                 ${'playing'}         | ${{ isPlaying: true }}

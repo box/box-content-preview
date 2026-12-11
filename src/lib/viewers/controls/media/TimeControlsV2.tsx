@@ -15,7 +15,7 @@ import WaveformRangeSelection from '../../media/waveform/WaveformRangeSelection'
 import { isPointerOverRange, isRangeCollapsed } from '../../media/waveform/range';
 import { createWaveformViewport } from '../../media/waveform/viewport';
 import { CommentRangeChange, CommentRangeDraft } from './types';
-import { getBufferedTrackStops, getPercent, stopToolbarKeyPropagation } from './utils';
+import { getBufferedTrackStops, getPercent, stopActivationKeyPropagation, stopToolbarKeyPropagation } from './utils';
 import './TimeControlsV2.scss';
 
 const TRACK_COLORS = {
@@ -405,6 +405,7 @@ export default function TimeControlsV2({
                             event.stopPropagation();
                             onPlayheadComment?.();
                         }}
+                        onKeyDown={stopActivationKeyPropagation}
                         onPointerDown={event => event.stopPropagation()}
                         onPointerUp={event => event.stopPropagation()}
                         style={{ left: `${currentPercentage}%` }}

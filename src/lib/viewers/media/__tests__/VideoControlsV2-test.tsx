@@ -549,5 +549,31 @@ describe('VideoControlsV2', () => {
 
             expect(screen.queryByTestId('bp-time-controls-playhead-comment')).not.toBeInTheDocument();
         });
+
+        test.each`
+            annotationMode            | isBlueprintEnabled
+            ${AnnotationMode.DRAWING} | ${false}
+            ${AnnotationMode.REGION}  | ${false}
+            ${AnnotationMode.DRAWING} | ${true}
+            ${AnnotationMode.REGION}  | ${true}
+        `(
+            'should not offer Comment while annotating in $annotationMode mode (Blueprint: $isBlueprintEnabled)',
+            ({ annotationMode, isBlueprintEnabled }) => {
+                render(
+                    <VideoControlsV2
+                        {...rangeProps}
+                        annotationMode={annotationMode}
+                        hasDrawing
+                        hasRegion
+                        isBlueprintEnabled={isBlueprintEnabled}
+                        onPlayheadComment={jest.fn()}
+                        videoAnnotationsEnabled
+                    />,
+                    { wrapper: BlueprintProviders },
+                );
+
+                expect(screen.queryByTestId('bp-time-controls-playhead-comment')).not.toBeInTheDocument();
+            },
+        );
     });
 });

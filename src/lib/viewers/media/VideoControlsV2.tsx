@@ -191,7 +191,7 @@ export default function VideoControlsV2({
     React.useEffect(() => (isCommentRangeShown ? holdShown() : undefined), [holdShown, isCommentRangeShown]);
 
     // The sidebar that takes the comment is hidden in fullscreen and while annotating.
-    const canStartComment = !isFullscreen && !isAnnotating;
+    const canStartComment = !isFullscreen && !(videoAnnotationsEnabled && annotationMode !== AnnotationMode.NONE);
 
     return (
         <ExperiencesProvider experiences={experiences}>
