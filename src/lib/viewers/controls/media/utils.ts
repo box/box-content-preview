@@ -57,6 +57,23 @@ export const isTimeBuffered = (bufferedRange: TimeRanges, time: number): boolean
     return false;
 };
 
+// The last segment can end just short of the duration, so a buffer this close to the end reaches it
+const BUFFERED_END_TOLERANCE_S = 0.5;
+
+/**
+ * @return seconds buffered ahead of time, or Infinity once the buffer reaches the end of the media
+ */
+export const getBufferedAhead = (bufferedRange: TimeRanges, time: number, duration: number): number => {
+    for (let i = 0; i < bufferedRange.length; i += 1) {
+        const end = bufferedRange.end(i);
+        if (time >= bufferedRange.start(i) && time < end) {
+            return end >= duration - BUFFERED_END_TOLERANCE_S ? Infinity : end - time;
+        }
+    }
+
+    return 0;
+};
+
 // Activation keys must not reach the viewer's keydown handler, which toggles playback on Space.
 export const stopActivationKeyPropagation = (event: React.KeyboardEvent): void => {
     const key = decodeKeydown(event);

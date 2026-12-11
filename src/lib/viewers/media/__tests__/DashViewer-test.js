@@ -3,6 +3,7 @@ import { setImmediate as flushImmediate } from 'timers';
 import noop from 'lodash/noop';
 import Api from '../../../api';
 import DashViewer from '../DashViewer';
+import FilmstripV2Loader from '../filmstripV2';
 import PrefetchedFrameVideo from '../PrefetchedFrameVideo';
 import { clearPrefetchedSegments, prefetchSegmentsAt } from '../DashSegmentPrefetcher';
 import VideoBaseViewer from '../VideoBaseViewer';
@@ -1345,6 +1346,176 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(destroy).toBeCalled();
             expect(dash.filmstripV2Loader).toBeUndefined();
             dash = null;
+        });
+
+        describe('preload during playback', () => {
+            const preloadEvents = ['progress', 'seeked', 'seeking', 'timeupdate', 'waiting'];
+            const sheet2Url = 'https://dl/2.webp';
+
+            const setMedia = ({ bufferedEnd = 30, currentTime = 0, seeking = false } = {}) => {
+                const values = {
+                    buffered: { end: () => bufferedEnd, length: 1, start: () => 0 },
+                    currentTime,
+                    duration: 100,
+                    seeking,
+                };
+                Object.entries(values).forEach(([name, value]) =>
+                    Object.defineProperty(dash.mediaEl, name, { configurable: true, value }),
+                );
+            };
+
+            const setConnection = value =>
+                Object.defineProperty(navigator, 'connection', { configurable: true, value });
+
+            const load = async () => {
+                dash.loadFilmStrip();
+                dash.filmstripV2Loader.loadImage = () => Promise.resolve({ naturalHeight: 720, naturalWidth: 1280 });
+                await flushPromises();
+            };
+
+            beforeEach(() => {
+                // The second sheet stays downloading, so the preload is still running when a test checks it
+                stubs.fetchBlobUrl.mockImplementation(url =>
+                    url === sheet2Url ? new Promise(() => {}) : Promise.resolve(`blob:${url}`),
+                );
+                setMedia();
+            });
+
+            afterEach(() => {
+                delete navigator.connection;
+            });
+
+            test('should preload the other sheets once the sheet at the playhead is ready', async () => {
+                await load();
+
+                expect(stubs.fetchBlobUrl).toBeCalledWith(sheet2Url, { signal: expect.any(AbortSignal) });
+            });
+
+            test('should wait until 10 seconds are buffered ahead, then start on a playback event', async () => {
+                setMedia({ bufferedEnd: 9.9 });
+                await load();
+
+                expect(stubs.fetchBlobUrl).not.toBeCalledWith(sheet2Url, expect.anything());
+
+                setMedia({ bufferedEnd: 10 });
+                dash.mediaEl.dispatchEvent(new Event('progress'));
+
+                expect(stubs.fetchBlobUrl).toBeCalledWith(sheet2Url, { signal: expect.any(AbortSignal) });
+            });
+
+            test.each`
+                state                                         | media
+                ${'seeking'}                                  | ${{ seeking: true }}
+                ${'buffered less than 10 seconds ahead'}      | ${{ bufferedEnd: 5 }}
+                ${'on a sheet that is not downloaded'}        | ${{ currentTime: 70 }}
+                ${'outside the buffered range, as rebuffers'} | ${{ bufferedEnd: 30, currentTime: 31 }}
+            `('should pause the preload while $state', async ({ media }) => {
+                await load();
+                const pausePreload = jest.spyOn(dash.filmstripV2Loader, 'pausePreload');
+                const startPreload = jest.spyOn(dash.filmstripV2Loader, 'startPreload');
+
+                setMedia(media);
+                dash.mediaEl.dispatchEvent(new Event('timeupdate'));
+
+                expect(pausePreload).toBeCalledTimes(1);
+                expect(startPreload).not.toBeCalled();
+            });
+
+            test('should pause the preload when the connection turns constrained during playback', async () => {
+                await load();
+                const pausePreload = jest.spyOn(dash.filmstripV2Loader, 'pausePreload');
+                const startPreload = jest.spyOn(dash.filmstripV2Loader, 'startPreload');
+
+                setConnection({ saveData: true });
+                dash.mediaEl.dispatchEvent(new Event('timeupdate'));
+
+                expect(pausePreload).toBeCalledTimes(1);
+                expect(startPreload).not.toBeCalled();
+            });
+
+            test('should remove the playback listeners once the preload is done', async () => {
+                stubs.fetchBlobUrl.mockImplementation(url => Promise.resolve(`blob:${url}`));
+                const removeEventListener = jest.spyOn(dash.mediaEl, 'removeEventListener');
+
+                await load();
+
+                expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_preload_done', expect.any(Object));
+                preloadEvents.forEach(event =>
+                    expect(removeEventListener).toBeCalledWith(event, dash.updateFilmstripV2Preload),
+                );
+            });
+
+            test('should remove the playback listeners with the viewer', async () => {
+                await load();
+                const { mediaEl } = dash;
+                const removeEventListener = jest.spyOn(mediaEl, 'removeEventListener');
+
+                dash.destroy();
+
+                preloadEvents.forEach(event =>
+                    expect(removeEventListener).toBeCalledWith(event, dash.updateFilmstripV2Preload),
+                );
+                dash = null;
+            });
+
+            const setPreloadMaxSheets = preloadMaxSheets => {
+                dash.options.features = { useFilmstripV2: { enabled: true, preloadMaxSheets } };
+            };
+            const constrainedSetups = {
+                'Data Saver': () => setConnection({ saveData: true }),
+                'a 3g connection': () => setConnection({ effectiveType: '3g' }),
+                'preloadMaxSheets at 0': () => setPreloadMaxSheets(0),
+                'more sheets than preloadMaxSheets': () => setPreloadMaxSheets(1),
+            };
+
+            test.each(Object.keys(constrainedSetups))('should not preload with %s', async name => {
+                constrainedSetups[name]();
+                const addEventListener = jest.spyOn(dash.mediaEl, 'addEventListener');
+
+                await load();
+
+                expect(stubs.fetchBlobUrl).not.toBeCalledWith(sheet2Url, expect.anything());
+                expect(addEventListener).not.toBeCalledWith('timeupdate', dash.updateFilmstripV2Preload);
+            });
+
+            test.each`
+                estimatedBandwidth | streamBandwidth | concurrency | where
+                ${4000}            | ${1000}         | ${2}        | ${'at 4 times the bitrate'}
+                ${3999}            | ${1000}         | ${1}        | ${'below 4 times the bitrate'}
+                ${undefined}       | ${1000}         | ${1}        | ${'without a bandwidth estimate'}
+                ${4000}            | ${undefined}    | ${1}        | ${'without a stream bitrate'}
+            `('should preload $concurrency at a time $where', ({ concurrency, ...stats }) => {
+                dash.player.getStats = () => stats;
+
+                expect(dash.getFilmstripV2PreloadConcurrency()).toBe(concurrency);
+            });
+
+            test('should apply the concurrency when the preload starts', async () => {
+                dash.player.getStats = () => ({ estimatedBandwidth: 4000, streamBandwidth: 1000 });
+                const setPreloadConcurrency = jest.spyOn(FilmstripV2Loader.prototype, 'setPreloadConcurrency');
+
+                await load();
+
+                expect(setPreloadConcurrency).toBeCalledWith(2);
+            });
+
+            test('should use the configured concurrency and loader limits over the defaults', async () => {
+                dash.options.features = {
+                    useFilmstripV2: {
+                        enabled: true,
+                        maxDecodedBytes: 1024,
+                        preloadConcurrency: 3,
+                        preloadMaxSheets: 5,
+                    },
+                };
+                dash.player.getStats = () => ({ estimatedBandwidth: 4000, streamBandwidth: 1000 });
+                const setPreloadConcurrency = jest.spyOn(FilmstripV2Loader.prototype, 'setPreloadConcurrency');
+
+                await load();
+
+                expect(dash.filmstripV2Loader).toMatchObject({ maxDecodedBytes: 1024, preloadMaxSheets: 5 });
+                expect(setPreloadConcurrency).toBeCalledWith(3);
+            });
         });
     });
 

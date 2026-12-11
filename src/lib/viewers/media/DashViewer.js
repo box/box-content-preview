@@ -8,6 +8,7 @@ import {
     USE_FILMSTRIP_V2,
 } from '../../constants';
 import { ERROR_CODE, MEDIA_METRIC, MEDIA_METRIC_EVENTS, VIEWER_EVENT } from '../../events';
+import { getFeatureConfig } from '../../featureChecking';
 import { getRepresentation } from '../../file';
 import getLanguageName from '../../lang';
 import PreviewError from '../../PreviewError';
@@ -24,8 +25,8 @@ import VideoGuidesOverlay from '../controls/media/VideoGuidesOverlay';
 import VideoBaseViewer from './VideoBaseViewer';
 import PrefetchedFrameVideo from './PrefetchedFrameVideo';
 import VideoSeekPreview from './VideoSeekPreview';
-import FilmstripV2Loader, { FILMSTRIP_V2_METRIC, FILMSTRIP_V2_REP } from './filmstripV2';
-import { isTimeBuffered } from '../controls/media/utils';
+import FilmstripV2Loader, { FILMSTRIP_V2_METRIC, FILMSTRIP_V2_REP, isConstrainedConnection } from './filmstripV2';
+import { getBufferedAhead, isTimeBuffered } from '../controls/media/utils';
 import { clearPrefetchedSegments, prefetchSegmentsAt } from './DashSegmentPrefetcher';
 
 const CSS_CLASS_DASH = 'bp-media-dash';
@@ -50,6 +51,14 @@ const SEEK_PREVIEW_SPINNER_DELAY_MS = 1000;
 const PREFETCH_DELAY_MS = 100;
 // Metrics that record the scrubber size, to judge how many frames per second a scrubber can show
 const FILMSTRIP_V2_SIZED_METRICS = [FILMSTRIP_V2_METRIC.hovered, FILMSTRIP_V2_METRIC.manifestLoaded];
+// Optional feature config that tunes the loader: maxDecodedBytes, preloadConcurrency and preloadMaxSheets
+const FILMSTRIP_V2_FEATURE = 'useFilmstripV2';
+// Sheets preload only while this much video is buffered ahead, so they never compete with playback
+const FILMSTRIP_V2_PRELOAD_BUFFER_S = 10;
+// Two sheets at once only when the measured bandwidth is this many times the video's bitrate
+const FILMSTRIP_V2_FAST_BANDWIDTH_RATIO = 4;
+const FILMSTRIP_V2_FAST_PRELOAD_CONCURRENCY = 2;
+const FILMSTRIP_V2_PRELOAD_EVENTS = ['progress', 'seeked', 'seeking', 'timeupdate', 'waiting'];
 
 class DashViewer extends VideoBaseViewer {
     /** @property {Object} - shakaExtern.TextDisplayer that displays auto-generated captions, if available */
@@ -75,6 +84,12 @@ class DashViewer extends VideoBaseViewer {
 
     /** @property {FilmstripV2Loader|undefined} - Loads filmstrip_v2 sheets, set once loading starts */
     filmstripV2Loader;
+
+    /** @property {number|undefined} - Configured preload concurrency, which replaces the bandwidth rule */
+    filmstripV2PreloadConcurrency;
+
+    /** @property {boolean} - Whether playback events are re-checking the filmstrip_v2 preload */
+    isFilmstripV2PreloadBound = false;
 
     /** @property {number|undefined} - Width of the V2 scrubber in CSS pixels, once it has rendered */
     scrubberWidth;
@@ -136,6 +151,7 @@ class DashViewer extends VideoBaseViewer {
         this.setSubtitle = this.setSubtitle.bind(this);
         this.shakaErrorHandler = this.shakaErrorHandler.bind(this);
         this.toggleSubtitles = this.toggleSubtitles.bind(this);
+        this.updateFilmstripV2Preload = this.updateFilmstripV2Preload.bind(this);
         this.frameStep = this.frameStep.bind(this);
         this.movePlayback = this.movePlayback.bind(this);
         this.updateExperiences = this.updateExperiences.bind(this);
@@ -204,6 +220,7 @@ class DashViewer extends VideoBaseViewer {
         }
 
         if (this.filmstripV2Loader) {
+            this.unbindFilmstripV2Preload();
             this.filmstripV2Loader.destroy();
             this.filmstripV2Loader = undefined;
         }
@@ -1103,7 +1120,8 @@ class DashViewer extends VideoBaseViewer {
 
     /**
      * Loads the filmstrip_v2 manifest once the rep converts, then the sheet at the playhead. Other sheets load as
-     * the hover card asks for them. A no-op once started, so a file info refresh that adds the rep can call it again.
+     * the hover card asks for them, and a short filmstrip preloads the rest during healthy playback. A no-op once
+     * started, so a file info refresh that adds the rep can call it again.
      *
      * @private
      * @return {void}
@@ -1125,22 +1143,35 @@ class DashViewer extends VideoBaseViewer {
         // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
         this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
 
+        const { maxDecodedBytes, preloadConcurrency, preloadMaxSheets } = getFeatureConfig(
+            this.options.features,
+            FILMSTRIP_V2_FEATURE,
+        );
         const loader = new FilmstripV2Loader({
             createUrl: asset => this.createContentUrlV2(template, asset),
             fetchBlobUrl: (url, signal) => this.fetchContentAsBlobUrl(url, { signal }),
             fetchJson: (url, signal) => this.api.get(url, { headers: this.appendAuthHeader(), signal, type: 'json' }),
-            onMetric: (event, data) =>
+            maxDecodedBytes,
+            onMetric: (event, data) => {
+                if (event === FILMSTRIP_V2_METRIC.preloadDone) {
+                    this.unbindFilmstripV2Preload();
+                }
                 this.emitMetric(
                     event,
                     FILMSTRIP_V2_SIZED_METRICS.includes(event) ? { ...data, ...this.getScrubberSize() } : data,
-                ),
+                );
+            },
             onSheetReady: () => {
                 this.seekPreview?.handleSheetReady();
+                this.updateFilmstripV2Preload();
                 this.renderUI();
             },
+            preloadConcurrency,
+            preloadMaxSheets,
             repReady: this.filmstripStatus.getPromise(),
         });
         this.filmstripV2Loader = loader;
+        this.filmstripV2PreloadConcurrency = preloadConcurrency;
 
         this.filmstripPromise = loader
             .load()
@@ -1151,11 +1182,93 @@ class DashViewer extends VideoBaseViewer {
 
                 loader.requestSheetAt(this.mediaEl.currentTime, { immediate: true });
                 this.initSeekPreview();
+                this.bindFilmstripV2Preload();
                 this.renderUI();
             })
             .catch(err => {
                 console.warn('FilmstripV2 load failed', err); // eslint-disable-line no-console
             });
+    }
+
+    /**
+     * Preloads every sheet of a short filmstrip once playback is healthy, unless the browser reports Data Saver or
+     * a slow connection.
+     *
+     * @private
+     * @return {void}
+     */
+    bindFilmstripV2Preload() {
+        if (!this.filmstripV2Loader?.canPreload() || !this.mediaEl || isConstrainedConnection()) {
+            return;
+        }
+
+        this.isFilmstripV2PreloadBound = true;
+        FILMSTRIP_V2_PRELOAD_EVENTS.forEach(event =>
+            this.mediaEl.addEventListener(event, this.updateFilmstripV2Preload),
+        );
+        this.updateFilmstripV2Preload();
+    }
+
+    /**
+     * @private
+     * @return {void}
+     */
+    unbindFilmstripV2Preload() {
+        this.isFilmstripV2PreloadBound = false;
+        FILMSTRIP_V2_PRELOAD_EVENTS.forEach(event =>
+            this.mediaEl?.removeEventListener(event, this.updateFilmstripV2Preload),
+        );
+    }
+
+    /**
+     * Runs the preload only while the sheet at the playhead is downloaded and the video is buffered well ahead,
+     * so it pauses during startup, seeks and rebuffering, and when the connection becomes constrained.
+     *
+     * @private
+     * @return {void}
+     */
+    updateFilmstripV2Preload() {
+        const loader = this.filmstripV2Loader;
+        if (!this.isFilmstripV2PreloadBound || !loader || !this.mediaEl) {
+            return;
+        }
+
+        if (loader.isPreloadDone) {
+            this.unbindFilmstripV2Preload();
+            return;
+        }
+
+        const { buffered, currentTime, duration, seeking } = this.mediaEl;
+        const isHealthy =
+            !seeking &&
+            !isConstrainedConnection() &&
+            loader.hasSheetAt(currentTime) &&
+            getBufferedAhead(buffered, currentTime, duration) >= FILMSTRIP_V2_PRELOAD_BUFFER_S;
+
+        if (isHealthy) {
+            loader.setPreloadConcurrency(this.getFilmstripV2PreloadConcurrency());
+            loader.startPreload(currentTime);
+        } else {
+            loader.pausePreload();
+        }
+    }
+
+    /**
+     * Preloads two sheets at once only when the measured bandwidth leaves plenty of room beyond the video's bitrate.
+     * A configured concurrency replaces this rule.
+     *
+     * @private
+     * @return {number} sheets to download at once
+     */
+    getFilmstripV2PreloadConcurrency() {
+        if (this.filmstripV2PreloadConcurrency) {
+            return this.filmstripV2PreloadConcurrency;
+        }
+
+        const { estimatedBandwidth, streamBandwidth } = this.player?.getStats?.() || {};
+        const hasRoom =
+            streamBandwidth > 0 && estimatedBandwidth >= streamBandwidth * FILMSTRIP_V2_FAST_BANDWIDTH_RATIO;
+        return hasRoom ? FILMSTRIP_V2_FAST_PRELOAD_CONCURRENCY : 1;
     }
 
     /**
