@@ -92,3 +92,102 @@
         outline: none;
     }
 }
+
+// Marker avatars sit clear of the 20px comment range region.
+.bp-TimeControlsV2--ranges {
+    .bp-TimeControlsV2-marker > .bp-MarkerAvatar,
+    .bp-MarkerAvatarStack {
+        bottom: calc(100% + var(--bp-space-030, 12px));
+    }
+}
+
+// Join a selected avatar to its tick across the gap above.
+.bp-TimeControlsV2--ranges .bp-TimeControlsV2-marker--selected:not(.bp-TimeControlsV2-marker--group)::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: var(--bp-size-005, 2px);
+    height: var(--bp-space-030, 12px);
+    background: inherit;
+}
+
+// A ranged comment that is not selected, so it reads as a span rather than a point.
+.bp-TimeControlsV2-ghostRange {
+    pointer-events: none;
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    transform: translateY(-50%);
+    box-sizing: border-box;
+    height: var(--bp-size-050, 20px);
+    border: var(--bp-border-01, 1px) solid var(--bp-white-opacity-24, rgb(255 255 255 / 24%));
+    border-radius: var(--bp-radius-03, 6px);
+    background: var(--bp-white-opacity-08, rgb(255 255 255 / 8%));
+    transition:
+        border-color var(--bp-duration-medium, 150ms) ease-out,
+        background-color var(--bp-duration-medium, 150ms) ease-out;
+}
+
+.bp-TimeControlsV2-ghostRange--hover {
+    border-color: var(--bp-white-opacity-70, rgb(255 255 255 / 70%));
+    background: var(--bp-white-opacity-16, rgb(255 255 255 / 16%));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bp-TimeControlsV2-ghostRange {
+        transition: none;
+    }
+}
+
+.bp-WaveformRange--scrubber {
+    // Above the slider thumb so the handles win a press on the playhead.
+    z-index: 4;
+
+    .bp-WaveformRange-region {
+        height: var(--bp-size-050, 20px);
+        border-radius: var(--bp-radius-03, 6px);
+    }
+
+    .bp-WaveformRange-handle {
+        height: var(--bp-size-080, 32px);
+    }
+
+    // A selected comment's range, brighter than a hovered ghost range.
+    &[data-readonly='true'] .bp-WaveformRange-region {
+        border-color: var(--bp-gray-white, #{$white});
+        background: var(--bp-white-opacity-24, rgb(255 255 255 / 24%));
+    }
+
+    .bp-WaveformRange-tooltip {
+        top: auto;
+        bottom: calc(100% + var(--bp-space-030, 12px));
+        margin-top: 0;
+    }
+}
+
+// The range pill and the playhead pill sit above the scrubber and its marker avatars.
+.bp-WaveformRange--scrubber .bp-WaveformRange-comment,
+.bp-TimeControlsV2 .bp-TimeControlsV2-playheadComment {
+    top: auto;
+    bottom: calc(100% + var(--bp-space-080, 32px) + 2px);
+    transform: translateX(-50%);
+    animation-name: bp-TimeControlsV2-commentIn;
+}
+
+.bp-TimeControlsV2-playheadComment {
+    z-index: 4;
+}
+
+@keyframes bp-TimeControlsV2-commentIn {
+    from {
+        transform: translate(-50%, var(--bp-space-020, 8px));
+        opacity: 0;
+    }
+
+    to {
+        transform: translateX(-50%);
+        opacity: 1;
+    }
+}

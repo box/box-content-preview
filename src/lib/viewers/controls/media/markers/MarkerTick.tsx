@@ -39,6 +39,7 @@ export default function MarkerTick({ markers, onMarkerClick, position, selectedI
             aria-label={__('media_comment_marker')}
             aria-pressed={isSelected}
             className={className}
+            data-bp-marker-id={markers[0].id}
             data-bp-marker-selected={isSelected ? '' : undefined}
             data-resin-target="commentMarker"
             data-testid="bp-time-controls-marker"

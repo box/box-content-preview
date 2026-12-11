@@ -21,6 +21,7 @@ export const SHOW_CLASSNAME = 'bp-is-visible';
 
 export default function ControlsLayer({ children, onHide = noop, onMount = noop, onShow = noop }: Props): JSX.Element {
     const [isForced, setIsForced] = React.useState(false);
+    const [holdCount, setHoldCount] = React.useState(0);
     const [isShown, setIsShown] = React.useState(false);
     const hasFocusRef = React.useRef(false);
     const hasCursorRef = React.useRef(false);
@@ -99,6 +100,17 @@ export default function ControlsLayer({ children, onHide = noop, onMount = noop,
         helpersRef.current.reset();
         setIsForced(value);
     }, []);
+    const holdShown = React.useCallback((): (() => void) => {
+        let isHeld = true;
+        setHoldCount(count => count + 1);
+        return (): void => {
+            if (!isHeld) {
+                return;
+            }
+            isHeld = false;
+            setHoldCount(count => count - 1);
+        };
+    }, []);
     const setIsEditing = React.useCallback((value: boolean): void => {
         const wasEditing = isEditingRef.current;
 
@@ -113,15 +125,15 @@ export default function ControlsLayer({ children, onHide = noop, onMount = noop,
         }
     }, []);
     const contextValue = React.useMemo(
-        () => ({ setIsEditing, setIsForced: setIsForcedWithReset }),
-        [setIsEditing, setIsForcedWithReset],
+        () => ({ holdShown, setIsEditing, setIsForced: setIsForcedWithReset }),
+        [holdShown, setIsEditing, setIsForcedWithReset],
     );
 
     return (
         <ControlsLayerContext.Provider value={contextValue}>
             <div
                 ref={layerElRef}
-                className={`bp-ControlsLayer ${isShown || isForced ? SHOW_CLASSNAME : ''}`}
+                className={`bp-ControlsLayer ${isShown || isForced || holdCount > 0 ? SHOW_CLASSNAME : ''}`}
                 data-testid="bp-ControlsLayer"
                 onBlur={handleFocusOut}
                 onFocus={handleFocusIn}
