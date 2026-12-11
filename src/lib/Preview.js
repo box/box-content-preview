@@ -1412,8 +1412,8 @@ class Preview extends EventEmitter {
 
     /**
      * If the current viewer is a video preload (jpg) and the file now has a playable rep (dash/mp4),
-     * either upgrade the same viewer to that rep or switch viewer (e.g. Dash → MP4). Returns true
-     * if this path was taken so the caller can return.
+     * either upgrade the same viewer to that rep or switch viewer (e.g. Dash → MP4, Dash → Video360).
+     * Returns true if this path was taken so the caller can return.
      *
      * @private
      * @param {Object} file - File from server
@@ -1430,19 +1430,23 @@ class Preview extends EventEmitter {
             return false;
         }
 
-        const viewerName = getProp(this.viewer, 'options.viewer.NAME', '');
         const loader = this.getLoader(this.file);
-        const representation = loader.determineRepresentation(this.file, this.viewer.options.viewer);
-        const expectedRep = viewerName === 'Dash' ? 'dash' : 'mp4';
-        const canUpgradeInPlace = representation?.representation === expectedRep;
-
-        if (canUpgradeInPlace) {
-            this.viewer.options.file = this.file;
-            this.viewer.options.representation = representation;
-            this.viewer.load();
+        if (!loader) {
+            this.loadViewer();
             return true;
         }
-        this.loadViewer();
+
+        // The preload viewer was chosen from file info without dash/mp4, so the playable file may need
+        // a different viewer (e.g. Video360, which requires dash).
+        const viewer = loader.determineViewer(this.file, Object.keys(this.disabledViewers), this.options.viewers);
+        if (viewer?.NAME !== getProp(this.viewer, 'options.viewer.NAME')) {
+            this.loadViewer();
+            return true;
+        }
+
+        this.viewer.options.file = this.file;
+        this.viewer.options.representation = loader.determineRepresentation(this.file, viewer);
+        this.viewer.load();
         return true;
     }
 
