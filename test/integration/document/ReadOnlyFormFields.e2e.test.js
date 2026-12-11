@@ -91,6 +91,30 @@ describe('Read-only PDF form fields', () => {
         getField('multilineNoScroll').should('have.css', 'overflow-y', 'hidden');
     });
 
+    it('Should scroll the field under the pointer when the wheel lands on another element there', () => {
+        showForm({ pdf: 'form-fields.pdf', features: FORM_FIELDS_ON });
+
+        const wheelOver = name =>
+            getField(name).then($field => {
+                const fieldRect = $field[0].getBoundingClientRect();
+                cy.getPreviewPage(1).then($page => {
+                    const pageRect = $page[0].getBoundingClientRect();
+                    cy.wrap($page).trigger(
+                        'wheel',
+                        fieldRect.left - pageRect.left + fieldRect.width / 2,
+                        fieldRect.top - pageRect.top + fieldRect.height / 2,
+                        { deltaX: 0, deltaY: 60, force: true },
+                    );
+                });
+            });
+
+        wheelOver('multiline');
+        getField('multiline').should($field => expect($field[0].scrollTop).to.be.above(0));
+
+        wheelOver('multilineNoScroll');
+        getField('multilineNoScroll').should($field => expect($field[0].scrollTop).to.equal(0));
+    });
+
     it('Should block copying field text for users who cannot download', () => {
         showForm({ pdf: 'form-overflow.pdf', canDownload: false, features: FORM_FIELDS_ON });
 

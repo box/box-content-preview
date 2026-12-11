@@ -4,6 +4,7 @@ import DocBaseViewer from './DocBaseViewer';
 import DocFirstPreloader from './DocFirstPreloader';
 import PresentationPreloader from './PresentationPreloader';
 import { CLASS_INVISIBLE } from '../../constants';
+import { SCROLLABLE_FORM_FIELD_SELECTOR, canScrollInDirection } from './formFields';
 import { getFeatureConfig } from '../../featureChecking';
 import { getProp } from '../../util';
 import './Presentation.scss';
@@ -11,6 +12,11 @@ import './Presentation.scss';
 const WHEEL_THROTTLE = 200;
 const PADDING_OFFSET = 30;
 const SCROLL_EVENT_OFFSET = 5;
+
+const canWheelScrollFormField = ({ deltaY, target }) => {
+    const field = target instanceof Element ? target.closest(SCROLLABLE_FORM_FIELD_SELECTOR) : null;
+    return !!field && canScrollInDirection(field, 'y', deltaY);
+};
 
 class PresentationViewer extends DocBaseViewer {
     //--------------------------------------------------------------------------
@@ -302,12 +308,13 @@ class PresentationViewer extends DocBaseViewer {
     }
 
     /**
-     * Returns throttled mousewheel handler
+     * Returns mousewheel handler
      *
-     * @return {Function} Throttled wheel handler
+     * @return {Function} Wheel handler that changes pages at most once per WHEEL_THROTTLE ms; a form field or another
+     * handler taking the wheel clears that limit, so the next page change fires at once
      */
     getWheelHandler() {
-        return throttle(event => {
+        const changePageOnWheel = throttle(event => {
             // Should not change pages if there is overflow, horizontal movement or a lack of vertical movement
             if (event.deltaY === 0 || event.deltaX !== 0 || this.checkOverflow()) {
                 return;
@@ -319,6 +326,17 @@ class PresentationViewer extends DocBaseViewer {
                 this.previousPage();
             }
         }, WHEEL_THROTTLE);
+
+        // Keeps the slide in place while a field or another handler takes the wheel by dropping any page change the
+        // throttle has queued
+        return event => {
+            if (event.defaultPrevented || canWheelScrollFormField(event)) {
+                changePageOnWheel.cancel();
+                return;
+            }
+
+            changePageOnWheel(event);
+        };
     }
 
     //--------------------------------------------------------------------------

@@ -532,6 +532,65 @@ describe('lib/viewers/doc/PresentationViewer', () => {
             expect(stubs.previousPage).not.toBeCalled();
             expect(stubs.nextPage).not.toBeCalled();
         });
+
+        test('should do nothing if another handler already consumed the wheel', () => {
+            presentation.event.defaultPrevented = true;
+            wheelHandler(presentation.event);
+            expect(stubs.nextPage).not.toBeCalled();
+        });
+
+        describe('when the wheel targets a read-only form field', () => {
+            let field;
+
+            beforeEach(() => {
+                const annotationLayer = document.createElement('div');
+                annotationLayer.className = 'annotationLayer';
+                field = document.createElement('textarea');
+                annotationLayer.append(field);
+                Object.defineProperty(field, 'clientHeight', { configurable: true, value: 50 });
+                Object.defineProperty(field, 'scrollHeight', { configurable: true, value: 200 });
+                presentation.event.target = field;
+            });
+
+            afterEach(() => {
+                jest.useRealTimers();
+            });
+
+            test('should leave the wheel to the field while it can scroll', () => {
+                wheelHandler(presentation.event);
+                expect(stubs.nextPage).not.toBeCalled();
+            });
+
+            test('should drop a page turn queued by the background once the field takes the wheel', () => {
+                jest.useFakeTimers();
+                const backgroundEvent = { deltaY: 5, deltaX: -0 };
+
+                wheelHandler(backgroundEvent);
+                wheelHandler(backgroundEvent);
+                wheelHandler(presentation.event);
+                jest.runAllTimers();
+
+                expect(stubs.nextPage).toBeCalledTimes(1);
+            });
+
+            test('should change pages once the field reaches its end', () => {
+                field.scrollTop = 150;
+                wheelHandler(presentation.event);
+                expect(stubs.nextPage).toBeCalled();
+            });
+
+            test('should go to the previous page when wheeling up on a field at its top', () => {
+                presentation.event.deltaY = -5;
+                wheelHandler(presentation.event);
+                expect(stubs.previousPage).toBeCalled();
+            });
+
+            test('should change pages for fields outside of a PDF annotation layer', () => {
+                field.remove();
+                wheelHandler(presentation.event);
+                expect(stubs.nextPage).toBeCalled();
+            });
+        });
     });
 
     describe('overwritePdfViewerBehavior()', () => {

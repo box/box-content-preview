@@ -1,4 +1,18 @@
-import { applyFieldBorders, lockFormField, preventFormFieldDefault } from '../formFields';
+import {
+    applyFieldBorders,
+    canScrollInDirection,
+    getWheelDeltaPx,
+    isPointInRect,
+    isWithinScrollableElement,
+    lockFormField,
+    preventFormFieldDefault,
+} from '../formFields';
+
+const setElementSizes = (field: HTMLElement, sizes: Record<string, number>): void => {
+    Object.entries(sizes).forEach(([property, value]) => {
+        Object.defineProperty(field, property, { configurable: true, value });
+    });
+};
 
 describe('formFields', () => {
     describe('preventFormFieldDefault()', () => {
@@ -35,6 +49,98 @@ describe('formFields', () => {
             document.body.innerHTML = '<div class="textLayer"><span></span></div>';
 
             expect(dispatchCancelableEvent(document.querySelector('span') as Node).defaultPrevented).toBe(false);
+        });
+    });
+
+    describe('isPointInRect()', () => {
+        const rect = { bottom: 100, left: 0, right: 100, top: 0 };
+
+        test.each`
+            x      | y      | expected
+            ${50}  | ${50}  | ${true}
+            ${0}   | ${100} | ${true}
+            ${101} | ${50}  | ${false}
+            ${50}  | ${-1}  | ${false}
+        `('should return $expected for ($x, $y)', ({ x, y, expected }) => {
+            expect(isPointInRect(x, y, rect)).toBe(expected);
+        });
+    });
+
+    describe('getWheelDeltaPx()', () => {
+        const field = document.createElement('textarea');
+        setElementSizes(field, { clientHeight: 50, clientWidth: 80 });
+
+        test.each`
+            deltaMode                     | expected
+            ${WheelEvent.DOM_DELTA_PIXEL} | ${{ deltaX: 1, deltaY: 2 }}
+            ${WheelEvent.DOM_DELTA_LINE}  | ${{ deltaX: 16, deltaY: 32 }}
+            ${WheelEvent.DOM_DELTA_PAGE}  | ${{ deltaX: 80, deltaY: 100 }}
+        `('should convert deltaMode $deltaMode to pixels', ({ deltaMode, expected }) => {
+            expect(getWheelDeltaPx({ deltaMode, deltaX: 1, deltaY: 2 }, field)).toEqual(expected);
+        });
+    });
+
+    describe('canScrollInDirection()', () => {
+        let field: HTMLTextAreaElement;
+
+        beforeEach(() => {
+            field = document.createElement('textarea');
+            setElementSizes(field, { clientHeight: 50, scrollHeight: 200, clientWidth: 50, scrollWidth: 50 });
+        });
+
+        test.each`
+            scenario                                      | axis   | delta  | scrollTop | expected
+            ${'down with content below'}                  | ${'y'} | ${10}  | ${0}      | ${true}
+            ${'down at the bottom'}                       | ${'y'} | ${10}  | ${150}    | ${false}
+            ${'down within a pixel of the bottom'}        | ${'y'} | ${10}  | ${149}    | ${false}
+            ${'down two pixels from the bottom'}          | ${'y'} | ${10}  | ${148}    | ${true}
+            ${'up with content above'}                    | ${'y'} | ${-10} | ${100}    | ${true}
+            ${'up at the top'}                            | ${'y'} | ${-10} | ${0}      | ${false}
+            ${'up within a pixel of the top'}             | ${'y'} | ${-10} | ${1}      | ${false}
+            ${'up two pixels from the top'}               | ${'y'} | ${-10} | ${2}      | ${true}
+            ${'sideways when the content fits the width'} | ${'x'} | ${10}  | ${0}      | ${false}
+        `('should return $expected when scrolling $scenario', ({ axis, delta, scrollTop, expected }) => {
+            field.scrollTop = scrollTop;
+
+            expect(canScrollInDirection(field, axis, delta)).toBe(expected);
+        });
+
+        test('should not scroll an axis with hidden overflow', () => {
+            field.style.overflowY = 'hidden';
+
+            expect(canScrollInDirection(field, 'y', 10)).toBe(false);
+        });
+    });
+
+    describe('isWithinScrollableElement()', () => {
+        let boundaryEl: HTMLElement;
+        let scrollerEl: HTMLElement;
+        let targetEl: HTMLElement;
+
+        beforeEach(() => {
+            boundaryEl = document.createElement('div');
+            boundaryEl.innerHTML = '<div class="scroller"><span class="target"></span></div>';
+            scrollerEl = boundaryEl.querySelector('.scroller') as HTMLElement;
+            targetEl = boundaryEl.querySelector('.target') as HTMLElement;
+            setElementSizes(scrollerEl, { clientHeight: 50, scrollHeight: 200, scrollTop: 0 });
+        });
+
+        test('should find a scrollable ancestor that can move in the wheel direction', () => {
+            scrollerEl.style.overflowY = 'auto';
+
+            expect(isWithinScrollableElement(targetEl, boundaryEl, 'y', 30)).toBe(true);
+            expect(isWithinScrollableElement(targetEl, boundaryEl, 'y', -30)).toBe(false);
+        });
+
+        test('should ignore overflowing content that does not scroll', () => {
+            expect(isWithinScrollableElement(targetEl, boundaryEl, 'y', 30)).toBe(false);
+        });
+
+        test('should stop at the boundary element', () => {
+            boundaryEl.style.overflowY = 'auto';
+            setElementSizes(boundaryEl, { clientHeight: 50, scrollHeight: 200, scrollTop: 0 });
+
+            expect(isWithinScrollableElement(targetEl, boundaryEl, 'y', 30)).toBe(false);
         });
     });
 
