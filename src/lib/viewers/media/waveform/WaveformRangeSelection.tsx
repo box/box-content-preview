@@ -37,6 +37,41 @@ export type WaveformRangeSelectionHandle = {
     applyViewport: (viewport: WaveformViewport) => void;
 };
 
+/** Where the range is drawn: over the audio waveform, or on the video time scrubber. */
+export type WaveformRangeVariant = 'scrubber' | 'waveform';
+
+const RANGE_TARGETS: Record<
+    WaveformRangeVariant,
+    {
+        clear: string;
+        clearId: string;
+        comment: string;
+        commentId: string;
+        resize: string;
+        resizeEndId: string;
+        resizeStartId: string;
+    }
+> = {
+    scrubber: {
+        clear: 'videoRangeClear',
+        clearId: 'VideoScrubber-clearRange',
+        comment: 'videoRangeComment',
+        commentId: 'VideoScrubber-commentOnRange',
+        resize: 'videoRangeResize',
+        resizeEndId: 'VideoScrubber-resizeRangeEnd',
+        resizeStartId: 'VideoScrubber-resizeRangeStart',
+    },
+    waveform: {
+        clear: 'waveformRangeClear',
+        clearId: 'Waveform-clearRange',
+        comment: 'waveformRangeComment',
+        commentId: 'Waveform-commentOnRange',
+        resize: 'waveformRangeResize',
+        resizeEndId: 'Waveform-resizeRangeEnd',
+        resizeStartId: 'Waveform-resizeRangeStart',
+    },
+};
+
 export type WaveformRangeSelectionProps = {
     currentTimeSec?: number;
     durationSec: number;
@@ -57,6 +92,7 @@ export type WaveformRangeSelectionProps = {
     range: CommentRangeDraft;
     /** Viewed comment span. Same chrome as a draft, without handles or edge edits. */
     readOnly?: boolean;
+    variant?: WaveformRangeVariant;
     viewport: WaveformViewport;
 };
 
@@ -146,10 +182,12 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
             onResinAction,
             range,
             readOnly = false,
+            variant = 'waveform',
             viewport,
         },
         ref,
     ): JSX.Element | null {
+        const targets = RANGE_TARGETS[variant];
         const rootRef = useRef<HTMLDivElement>(null);
         const regionRef = useRef<HTMLDivElement>(null);
         const startHandleRef = useRef<HTMLDivElement>(null);
@@ -373,7 +411,7 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                 }
                 event.preventDefault();
                 event.stopPropagation();
-                onResinAction?.('waveformRangeResize');
+                onResinAction?.(targets.resize);
                 const resolved = resolveRange(rangeRef.current, durationMsFromSec(durationSecRef.current));
                 dragRef.current = {
                     handle,
@@ -393,7 +431,7 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                     startMs: resolved.startMs,
                 });
             },
-            [interactive, onResinAction, readOnly],
+            [interactive, onResinAction, readOnly, targets.resize],
         );
 
         const onHandlePointerDown = useCallback(
@@ -470,6 +508,7 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                 <div
                     ref={commentPillRef}
                     className="bp-WaveformRange-comment bp-WaveformRange-comment--blueprint"
+                    data-range-control
                     data-testid="bp-waveform-range-comment-toolbar"
                     role="presentation"
                     onKeyDown={stopToolbarKeyPropagation}
@@ -480,8 +519,8 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                         {showCommentButton && onDragCreate && (
                             <Toolbar.Button
                                 className="bp-WaveformRange-commentButton"
-                                data-resin-target="waveformRangeComment"
-                                data-target-id="Waveform-commentOnRange"
+                                data-resin-target={targets.comment}
+                                data-target-id={targets.commentId}
                                 data-testid="bp-waveform-range-comment"
                                 onClick={event => {
                                     stopRangeEvent(event);
@@ -499,8 +538,8 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                             <Tooltip content={__('media_range_clear')}>
                                 <Toolbar.Button
                                     aria-label={__('media_range_clear')}
-                                    data-resin-target="waveformRangeClear"
-                                    data-target-id="Waveform-clearRange"
+                                    data-resin-target={targets.clear}
+                                    data-target-id={targets.clearId}
                                     data-testid="bp-waveform-range-clear"
                                     onClick={event => {
                                         stopRangeEvent(event);
@@ -521,8 +560,9 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                     ref={commentButtonRef}
                     aria-label={__('media_range_clear')}
                     className="bp-WaveformRange-comment bp-WaveformRange-comment--clearOnly"
-                    data-resin-target="waveformRangeClear"
-                    data-target-id="Waveform-clearRange"
+                    data-range-control
+                    data-resin-target={targets.clear}
+                    data-target-id={targets.clearId}
                     data-testid="bp-waveform-range-clear"
                     onClick={event => {
                         stopRangeEvent(event);
@@ -541,8 +581,9 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                 <button
                     ref={showClearControl ? undefined : commentButtonRef}
                     className={showClearControl ? 'bp-WaveformRange-commentLabel' : 'bp-WaveformRange-comment'}
-                    data-resin-target="waveformRangeComment"
-                    data-target-id="Waveform-commentOnRange"
+                    data-range-control
+                    data-resin-target={targets.comment}
+                    data-target-id={targets.commentId}
                     data-testid="bp-waveform-range-comment"
                     onClick={event => {
                         stopRangeEvent(event);
@@ -560,6 +601,7 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                     <div
                         ref={commentPillRef}
                         className="bp-WaveformRange-comment bp-WaveformRange-comment--withClear"
+                        data-range-control
                         data-testid="bp-waveform-range-comment-pill"
                         onPointerDown={stopRangeEvent}
                         onPointerUp={stopRangeEvent}
@@ -569,8 +611,8 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                         <button
                             aria-label={__('media_range_clear')}
                             className="bp-WaveformRange-commentClear"
-                            data-resin-target="waveformRangeClear"
-                            data-target-id="Waveform-clearRange"
+                            data-resin-target={targets.clear}
+                            data-target-id={targets.clearId}
                             data-testid="bp-waveform-range-clear"
                             onClick={event => {
                                 stopRangeEvent(event);
@@ -596,6 +638,7 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                     'bp-WaveformRange--blueprint': isBlueprintEnabled,
                     'bp-WaveformRange--highlight': highlight,
                     'bp-WaveformRange--persist': keepHighlight,
+                    'bp-WaveformRange--scrubber': variant === 'scrubber',
                     'bp-WaveformRange--swiping': collapsed && isSwiping,
                 })}
                 data-collapsed={collapsed ? 'true' : 'false'}
@@ -610,7 +653,8 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                         className={classNames('bp-WaveformRange-handle', 'bp-WaveformRange-handle--start', {
                             'bp-WaveformRange-handle--dragging': activeHandle === 'start',
                         })}
-                        data-target-id="Waveform-resizeRangeStart"
+                        data-range-control
+                        data-target-id={targets.resizeStartId}
                         data-testid="bp-waveform-range-handle-start"
                         onMouseMove={event => event.stopPropagation()}
                         onPointerDown={onHandlePointerDown}
@@ -624,7 +668,8 @@ const WaveformRangeSelection = forwardRef<WaveformRangeSelectionHandle, Waveform
                         className={classNames('bp-WaveformRange-handle', 'bp-WaveformRange-handle--end', {
                             'bp-WaveformRange-handle--dragging': activeHandle === 'end',
                         })}
-                        data-target-id="Waveform-resizeRangeEnd"
+                        data-range-control
+                        data-target-id={targets.resizeEndId}
                         data-testid="bp-waveform-range-handle-end"
                         onMouseMove={event => event.stopPropagation()}
                         onPointerDown={onHandlePointerDown}
