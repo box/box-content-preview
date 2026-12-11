@@ -1,3 +1,7 @@
+## 3.165.0 (2026-12-11)
+
+* feat(video): preload filmstrip_v2 sheets during healthy playback (#2016) ([18d83b2](https://github.com/box/box-content-preview/commit/18d83b2)), closes [#2016](https://github.com/box/box-content-preview/issues/2016)
+
 ## 3.164.0 (2026-12-11)
 
 * feat(video): add comment range drawing to the video scrubber (#2017) ([ce4b7c5](https://github.com/box/box-content-preview/commit/ce4b7c5)), closes [#2017](https://github.com/box/box-content-preview/issues/2017)
