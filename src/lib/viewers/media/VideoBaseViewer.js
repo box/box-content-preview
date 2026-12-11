@@ -15,10 +15,20 @@ import {
     VIDEO_PLAYER_CONTROL_BAR_HEIGHT,
     MIN_VIDEO_WIDTH_PX,
     PRELOAD_REP_NAME,
+    VIDEO_TIMESPAN_COMMENTS,
 } from '../../constants';
 import fullscreen from '../../Fullscreen';
 import { VIEWER_EVENT } from '../../events';
 import { AnnotationInput, AnnotationState } from '../../AnnotationControlsFSM';
+import commentMarkerRange from '../controls/media/markers/helpers/commentMarkerRange';
+import {
+    EVENT_COMMENT_RANGE_DRAG_CREATE,
+    EVENT_COMMENT_RANGE_DRAFT,
+    EVENT_COMMENT_RANGE_DRAFT_CHANGE,
+    EVENT_COMMENT_RANGE_DRAFT_CLEAR,
+    EVENT_COMMENT_RANGE_DRAFT_DISMISS,
+    isValidCommentRangeDraft,
+} from '../controls/media/types';
 import { ICON_PLAY_LARGE, ICON_FORWARD, ICON_BACKWARD } from '../../icons';
 import BlueprintProviders from '../../BlueprintProviders';
 import ControlsRoot from '../controls';
@@ -27,9 +37,12 @@ import VideoPlaySeekOverlay from '../controls/media/VideoPlaySeekOverlay';
 import MediaBaseViewer from './MediaBaseViewer';
 import VideoPreloader from './VideoPreloader';
 import fitFrameToViewport from './fitFrameToViewport';
+import { isRangeCollapsed } from './waveform/range';
 import { isWatermarked, getRepresentation } from '../../file';
 
 const MOUSE_MOVE_TIMEOUT_IN_MILLIS = 1000;
+// The loop timer runs on wall-clock time, so a playhead this close to the range end counts as there.
+const COMMENT_RANGE_LOOP_END_TOLERANCE_SEC = 0.05;
 const CLASS_PLAY_BUTTON = 'bp-media-play-button';
 const CLASS_PLAY_CONTAINER = 'bp-media-overlay-play-container';
 const CLASS_PLAY_CONTAINER_PLAY_BUTTON = 'bp-media-overlay-play-button';
@@ -116,6 +129,13 @@ class VideoBaseViewer extends MediaBaseViewer {
         this.isNarrowVideo = false;
         this.userRequestedPlay = false;
         this.pendingSeekReveal = false;
+        this.commentRangeDraft = null;
+        this.commentRangeReadOnly = null;
+        this.commentRangeLoopTimer = 0;
+        this.hostSelectedMarkerId = null;
+        this.hostSelectedMarkerSeq = null;
+        this.isCommentRangeDragging = false;
+        this.isCommentRangeTimestampActive = false;
         // Video element
         this.mediaEl = this.mediaContainerEl.appendChild(document.createElement('video'));
         this.mediaEl.setAttribute('preload', 'auto');
@@ -182,6 +202,12 @@ class VideoBaseViewer extends MediaBaseViewer {
         if (!this.preloader?.wrapperEl) {
             this.showPreload();
         }
+        // A file-version switch is a clear, not a resync of the previous range.
+        this.commentRangeDraft = null;
+        this.commentRangeReadOnly = null;
+        this.isCommentRangeDragging = false;
+        this.isCommentRangeTimestampActive = false;
+        this.clearCommentRangeLoopTimer();
         return super.load();
     }
 
@@ -356,7 +382,8 @@ class VideoBaseViewer extends MediaBaseViewer {
         if (revealsSeekFrame) {
             this.preparePreloadForSeek();
         }
-        super.setMediaTime(time);
+        super.setMediaTime(this.clampTimeToOpenCommentRange(time));
+        this.scheduleCommentRangeLoopWrap();
         if (revealsSeekFrame) {
             this.completeSeekPreloadDismiss();
         }
@@ -620,6 +647,11 @@ class VideoBaseViewer extends MediaBaseViewer {
         this.preloader?.cleanupPreload?.();
 
         this.stopWaitingForSeekFrame();
+        this.clearCommentRangeLoopTimer();
+        this.removeListener(EVENT_COMMENT_RANGE_DRAFT, this.handleCommentRangeDraft);
+        this.removeListener(EVENT_COMMENT_RANGE_DRAFT_CLEAR, this.handleCommentRangeDraftClear);
+        this.commentRangeDraft = null;
+        this.commentRangeReadOnly = null;
 
         if (this.mediaEl) {
             this.mediaEl.removeEventListener('mousemove', this.mousemoveHandler);
@@ -728,6 +760,10 @@ class VideoBaseViewer extends MediaBaseViewer {
         });
         this.addListener('annotator_create', () => this.renderUI());
         this.addListener('comment_markers', this.handleCommentMarkersUpdated);
+        if (this.isCommentRangeEnabled()) {
+            this.addListener(EVENT_COMMENT_RANGE_DRAFT, this.handleCommentRangeDraft);
+            this.addListener(EVENT_COMMENT_RANGE_DRAFT_CLEAR, this.handleCommentRangeDraftClear);
+        }
         this.renderUI();
     }
 
@@ -766,6 +802,7 @@ class VideoBaseViewer extends MediaBaseViewer {
         }
         super.playingHandler();
         this.hidePlayButton();
+        this.scheduleCommentRangeLoopWrap();
     }
 
     /**
@@ -1194,6 +1231,32 @@ class VideoBaseViewer extends MediaBaseViewer {
 
     handleCommentMarkersUpdated = (markers = []) => {
         this.commentMarkers = markers;
+
+        if (this.isCommentRangeEnabled()) {
+            // A new pick, or the same comment picked again, shows its span. Hosts often echo markers
+            // without isSelected, so the span stays until that comment is gone.
+            const selected = markers.find(marker => marker.isSelected);
+            const selectionSeq = Number.isFinite(selected?.selectionSeq) ? selected.selectionSeq : null;
+            if (
+                selected &&
+                (selected.id !== this.hostSelectedMarkerId ||
+                    (selectionSeq != null && selectionSeq !== this.hostSelectedMarkerSeq))
+            ) {
+                this.hostSelectedMarkerId = selected.id;
+                this.hostSelectedMarkerSeq = selectionSeq;
+                this.showCommentRangeReadOnly(selected);
+            } else if (
+                !selected &&
+                this.hostSelectedMarkerId &&
+                !markers.some(marker => marker.id === this.hostSelectedMarkerId)
+            ) {
+                this.hostSelectedMarkerId = null;
+                this.hostSelectedMarkerSeq = null;
+                this.commentRangeReadOnly = null;
+                this.syncCommentRangeLoop();
+            }
+        }
+
         this.renderUI();
     };
 
@@ -1232,8 +1295,338 @@ class VideoBaseViewer extends MediaBaseViewer {
         }
     }
 
+    /**
+     * Timespan comments draw on the V2 scrubber only, behind their own feature flag.
+     *
+     * @return {boolean}
+     */
+    isCommentRangeEnabled() {
+        return (
+            this.featureEnabled(VIDEO_TIMESPAN_COMMENTS) && this.useReactControls() && this.isVideoControlsV2Enabled()
+        );
+    }
+
+    /**
+     * Only an explicit `can_comment` shows Comment.
+     *
+     * @return {boolean}
+     */
+    getCanCreateComment() {
+        return this.options?.file?.permissions?.can_comment ?? false;
+    }
+
+    /**
+     * Range props for the V2 controls. Empty when timespan comments are off.
+     *
+     * @protected
+     * @return {Object}
+     */
+    getCommentRangeProps() {
+        if (!this.isCommentRangeEnabled()) {
+            return {};
+        }
+        const canComment = this.getCanCreateComment();
+        // Before the first play the poster is up and the playhead is parked at 0, so wait for a play or seek.
+        const hasStarted = this.userRequestedPlay || this.mediaEl?.currentTime > 0;
+        return {
+            commentRangeDraft: this.commentRangeDraft,
+            commentRangeReadOnly: this.commentRangeReadOnly,
+            hasCommentRanges: true,
+            onCommentRangeChange: this.handleCommentRangeChange,
+            onCommentRangeClear: this.handleCommentRangeClear,
+            onCommentRangeDragChange: this.handleCommentRangeDragChange,
+            onCommentRangeDragCreate: canComment ? this.handleCommentRangeDragCreate : undefined,
+            onPlayheadComment: canComment && hasStarted ? this.handlePlayheadComment : undefined,
+        };
+    }
+
+    /**
+     * Show a selected comment's span. A point comment clears any span on screen.
+     *
+     * @param {Object} marker - comment marker
+     * @return {void}
+     */
+    showCommentRangeReadOnly(marker) {
+        this.clearOpenCommentRangeDraft();
+        this.commentRangeReadOnly = commentMarkerRange(marker);
+        this.syncCommentRangeLoop();
+    }
+
+    /**
+     * Seconds of the span that confines playback, or null when collapsed / absent.
+     * A composer draft wins over a viewed comment range.
+     *
+     * @return {{endSec: number, startSec: number}|null}
+     */
+    getOpenCommentRangeSeconds() {
+        const source = this.commentRangeDraft != null ? this.commentRangeDraft : this.commentRangeReadOnly;
+        if (isRangeCollapsed(source) || !Number.isFinite(source.startMs) || !Number.isFinite(source.endMs)) {
+            return null;
+        }
+        return { endSec: source.endMs / 1000, startSec: source.startMs / 1000 };
+    }
+
+    /**
+     * Drop an open composer draft. A collapsed timestamp and a viewed range are left alone.
+     *
+     * @return {boolean} whether an open draft was cleared
+     */
+    clearOpenCommentRangeDraft() {
+        if (!this.commentRangeDraft || this.commentRangeDraft.endMs == null) {
+            return false;
+        }
+        const notifyHost = this.isCommentRangeTimestampActive;
+        this.commentRangeDraft = null;
+        this.isCommentRangeTimestampActive = false;
+        if (notifyHost) {
+            this.emit(EVENT_COMMENT_RANGE_DRAFT_DISMISS);
+        }
+        return true;
+    }
+
+    /**
+     * Keep a seek inside the open range.
+     *
+     * @param {number} time - Time in seconds
+     * @return {number}
+     */
+    clampTimeToOpenCommentRange(time) {
+        const range = this.getOpenCommentRangeSeconds();
+        if (!range || !Number.isFinite(time)) {
+            return time;
+        }
+        return Math.min(Math.max(time, range.startSec), range.endSec);
+    }
+
+    clearCommentRangeLoopTimer() {
+        if (this.commentRangeLoopTimer) {
+            window.clearTimeout(this.commentRangeLoopTimer);
+            this.commentRangeLoopTimer = 0;
+        }
+    }
+
+    /**
+     * Wrap to the range start when playback reaches its end. A timer instead of timeupdate,
+     * which fires too rarely to stop on the end. Recalculated after play, seek, rate change, or a resize.
+     *
+     * @param {boolean} [force] - schedule even if the element still reports paused
+     * @return {void}
+     */
+    scheduleCommentRangeLoopWrap(force = false) {
+        this.clearCommentRangeLoopTimer();
+        const range = this.getOpenCommentRangeSeconds();
+        if (!range || !this.mediaEl || (!force && this.mediaEl.paused)) {
+            return;
+        }
+        const rate = this.mediaEl.playbackRate > 0 ? this.mediaEl.playbackRate : 1;
+        const remainingSec = range.endSec - this.mediaEl.currentTime;
+        this.commentRangeLoopTimer = window.setTimeout(
+            () => {
+                this.commentRangeLoopTimer = 0;
+                const openRange = this.getOpenCommentRangeSeconds();
+                if (!openRange || !this.mediaEl || this.mediaEl.paused) {
+                    return;
+                }
+                // A rebuffer stalls the playhead while the timer keeps running, so wait for the end again.
+                if (this.mediaEl.currentTime < openRange.endSec - COMMENT_RANGE_LOOP_END_TOLERANCE_SEC) {
+                    this.scheduleCommentRangeLoopWrap();
+                    return;
+                }
+                if (this.mediaEl.currentTime !== openRange.startSec) {
+                    this.mediaEl.currentTime = openRange.startSec;
+                }
+                this.scheduleCommentRangeLoopWrap();
+            },
+            Math.max(0, (remainingSec / rate) * 1000),
+        );
+    }
+
+    /**
+     * Match the playback loop to the range after it arrives, resizes, or clears.
+     * A playhead outside [start, end) jumps to start.
+     *
+     * @return {void}
+     */
+    syncCommentRangeLoop() {
+        this.clearCommentRangeLoopTimer();
+        const range = this.getOpenCommentRangeSeconds();
+        if (!range || !this.mediaEl || this.mediaEl.paused) {
+            return;
+        }
+        const { currentTime } = this.mediaEl;
+        if (currentTime < range.startSec || currentTime >= range.endSec) {
+            this.mediaEl.currentTime = range.startSec;
+        }
+        this.scheduleCommentRangeLoopWrap();
+    }
+
+    /**
+     * Play. An open range loops: keep the playhead when it is inside, otherwise start
+     * from the range start. Does not use play(start, end), which pauses at end.
+     *
+     * @inheritdoc
+     */
+    play(...args) {
+        const range = this.getOpenCommentRangeSeconds();
+        if (!range || !this.mediaEl) {
+            // Spread so an argument-less call stays argument-less; super.play() skips
+            // playback when it is handed an explicit undefined start.
+            return super.play(...args);
+        }
+
+        // A range end rounded past the duration must still treat the ended playhead as outside,
+        // or play() on the ended element rewinds to 0 instead of the range start.
+        const { duration } = this.mediaEl;
+        const endSec = Number.isFinite(duration) ? Math.min(range.endSec, duration) : range.endSec;
+        const requested = Number.isFinite(args[0]) ? args[0] : this.mediaEl.currentTime;
+        const next = requested >= range.startSec && requested < endSec ? requested : range.startSec;
+        if (this.mediaEl.currentTime !== next) {
+            this.mediaEl.currentTime = next;
+        }
+        const playPromise = super.play();
+        this.scheduleCommentRangeLoopWrap(true);
+        return playPromise;
+    }
+
+    /**
+     * A range that ends at the end of the file wraps instead of stopping.
+     *
+     * @inheritdoc
+     */
+    mediaendHandler() {
+        if (this.getOpenCommentRangeSeconds()) {
+            this.play().catch(noop);
+            return;
+        }
+        super.mediaendHandler();
+    }
+
+    /**
+     * @inheritdoc
+     */
+    handleRate() {
+        super.handleRate();
+        this.scheduleCommentRangeLoopWrap();
+    }
+
+    /**
+     * Sidebar → viewer: the timestamp toggle is on, at this point or span.
+     *
+     * @param {Object} draft - `{ startMs, endMs }`, with `endMs: null` for a point
+     * @return {void}
+     */
+    handleCommentRangeDraft = draft => {
+        if (this.isCommentRangeDragging || !isValidCommentRangeDraft(draft)) {
+            return;
+        }
+        // Checking the toggle sends the playhead. A span drawn first stays and becomes the timestamp value.
+        const local = this.commentRangeDraft;
+        if (local && !isRangeCollapsed(local) && draft.endMs == null) {
+            if (!this.isCommentRangeTimestampActive) {
+                this.isCommentRangeTimestampActive = true;
+                this.emit(EVENT_COMMENT_RANGE_DRAFT_CHANGE, { endMs: local.endMs, startMs: local.startMs });
+            }
+            this.syncCommentRangeLoop();
+            this.renderUI();
+            return;
+        }
+        this.isCommentRangeTimestampActive = true;
+        this.commentRangeReadOnly = null;
+        this.commentRangeDraft = { endMs: draft.endMs == null ? null : draft.endMs, startMs: draft.startMs };
+        this.syncCommentRangeLoop();
+        this.renderUI();
+    };
+
+    handleCommentRangeDraftClear = () => {
+        this.commentRangeDraft = null;
+        this.isCommentRangeDragging = false;
+        this.isCommentRangeTimestampActive = false;
+        this.syncCommentRangeLoop();
+        this.renderUI();
+    };
+
+    /**
+     * A handle drag finished. Tell the sidebar when the toggle is already on.
+     *
+     * @param {Object} range - `{ startMs, endMs }`
+     * @return {void}
+     */
+    handleCommentRangeChange = range => {
+        if (
+            !range ||
+            !Number.isFinite(range.startMs) ||
+            !Number.isFinite(range.endMs) ||
+            range.endMs <= range.startMs
+        ) {
+            return;
+        }
+        this.commentRangeDraft = { endMs: range.endMs, startMs: range.startMs };
+        if (this.isCommentRangeTimestampActive) {
+            this.emit(EVENT_COMMENT_RANGE_DRAFT_CHANGE, { endMs: range.endMs, startMs: range.startMs });
+        }
+        this.syncCommentRangeLoop();
+        this.renderUI();
+    };
+
+    /**
+     * Comment on the open range: the sidebar opens Activity and adopts the span.
+     *
+     * @return {void}
+     */
+    handleCommentRangeDragCreate = () => {
+        const draft = this.commentRangeDraft;
+        if (!this.getCanCreateComment() || !draft || isRangeCollapsed(draft)) {
+            return;
+        }
+        this.isCommentRangeTimestampActive = true;
+        this.emit(EVENT_COMMENT_RANGE_DRAG_CREATE, { endMs: draft.endMs, startMs: draft.startMs });
+    };
+
+    /**
+     * Comment at the paused playhead. The playhead becomes a point draft whose handles
+     * drag out into a span.
+     *
+     * @return {void}
+     */
+    handlePlayheadComment = () => {
+        const timeSec = this.mediaEl?.currentTime;
+        if (!this.getCanCreateComment() || !Number.isFinite(timeSec) || timeSec < 0) {
+            return;
+        }
+        if (this.commentRangeDraft && !isRangeCollapsed(this.commentRangeDraft)) {
+            return;
+        }
+
+        const startMs = Math.floor(timeSec * 1000);
+        this.isCommentRangeTimestampActive = true;
+        this.commentRangeReadOnly = null;
+        this.commentRangeDraft = { endMs: null, startMs };
+        this.syncCommentRangeLoop();
+        this.emit(EVENT_COMMENT_RANGE_DRAG_CREATE, { startMs });
+        this.renderUI();
+    };
+
+    handleCommentRangeDragChange = isDragging => {
+        this.isCommentRangeDragging = !!isDragging;
+    };
+
+    handleCommentRangeClear = () => {
+        const clearedDraftRange = this.clearOpenCommentRangeDraft();
+        const clearedReadOnlyRange = this.commentRangeReadOnly != null;
+        this.commentRangeReadOnly = null;
+        if (!clearedDraftRange && !clearedReadOnlyRange) {
+            return;
+        }
+        this.syncCommentRangeLoop();
+        this.renderUI();
+    };
+
     handleCommentMarkerClick = marker => {
         let { time } = marker;
+        if (this.isCommentRangeEnabled()) {
+            this.hostSelectedMarkerId = marker.id;
+            this.showCommentRangeReadOnly(marker);
+        }
         if (this.mediaEl) {
             const { duration } = this.mediaEl;
             if (Number.isFinite(duration)) {
