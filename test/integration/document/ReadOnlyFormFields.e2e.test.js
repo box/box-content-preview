@@ -115,6 +115,40 @@ describe('Read-only PDF form fields', () => {
         getField('multilineNoScroll').should($field => expect($field[0].scrollTop).to.equal(0));
     });
 
+    it('Should change pages with brackets while a field has focus', () => {
+        showForm({ pdf: 'form-overflow.pdf', features: FORM_FIELDS_ON });
+        cy.getByTestId('bp-PageControlsForm-button').as('currentPage').should('have.text', '1 / 3');
+
+        getField('FieldA').should('have.prop', 'readOnly', true).focus().trigger('keydown', { key: ']' });
+        cy.get('@currentPage').should('have.text', '2 / 3');
+    });
+
+    it('Should leave arrow keys to the caret while a field has focus', () => {
+        showForm({ pdf: 'form-overflow.pdf', features: FORM_FIELDS_ON });
+        cy.getByTestId('bp-PageControlsForm-button').as('currentPage').should('have.text', '1 / 3');
+
+        getField('FieldA')
+            .should('have.prop', 'readOnly', true)
+            .focus()
+            .trigger('keydown', { key: 'ArrowRight' })
+            .trigger('keydown', { key: ']' });
+        cy.get('@currentPage').should('have.text', '2 / 3');
+    });
+
+    it('Should keep field values on every page when a PDF reset-form button is clicked', () => {
+        showForm({ pdf: 'form-reset.pdf', features: FORM_FIELDS_ON });
+        getField('ResetA').should('have.value', 'Saved A');
+
+        cy.get('.annotationLayer .pushButton[data-bp-reset-form] a').click();
+        getField('ResetA').should('have.value', 'Saved A');
+
+        cy.showControls();
+        cy.getByTitle('Click to enter page number').click();
+        cy.getByTestId('bp-PageControlsForm-input').type('4');
+        cy.getByTestId('bp-PageControlsForm-input').blur();
+        cy.getPreviewPage(4).find('.annotationLayer [name="ResetB"]').should('have.value', 'Saved B');
+    });
+
     it('Should block copying field text for users who cannot download', () => {
         showForm({ pdf: 'form-overflow.pdf', canDownload: false, features: FORM_FIELDS_ON });
 
