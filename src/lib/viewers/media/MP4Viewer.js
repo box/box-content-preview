@@ -126,6 +126,7 @@ class MP4Viewer extends VideoBaseViewer {
             fps: this.featureEnabled('frameStep.enabled') ? DEFAULT_VIDEO_FPS : undefined,
             hasDrawing: canDraw,
             hasRegion: canAnnotate,
+            isAdvancedVideoPlayer: this.isAdvancedVideoPlayer,
             isNarrowVideo: this.isNarrowVideo,
             isPlaying: !this.mediaEl.paused,
             mediaEl: this.mediaEl,
