@@ -179,6 +179,33 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             expect(previous.imageEl.style).toMatchObject({ opacity: '0', transform: 'translateX(0px)' });
         });
 
+        test('should show the image at once when navigating again before the next image shows', () => {
+            hold('1');
+            holdImage({ fileId: '2', hostEl, ...createViewer({ src: 'blob:http://localhost/never-shown' }) });
+            const next = createViewer({ rect: NEXT_IMAGE });
+
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...next });
+
+            expect(getOverlay()).toBeNull();
+            expect(next.viewerEl.style.opacity).toBe('');
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/image');
+        });
+
+        test('should show the image at once when navigating again during a slide', async () => {
+            hold('1');
+            const next = createViewer({ rect: NEXT_IMAGE, src: 'blob:http://localhost/next' });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
+            await flushDecode();
+            holdImage({ fileId: '2', hostEl, ...next });
+            const last = createViewer({ rect: IMAGE });
+
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...last });
+
+            expect(getOverlay()).toBeNull();
+            expect(last.viewerEl.style.opacity).toBe('');
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/next');
+        });
+
         test('should not slide for a file outside the collection', async () => {
             const { previous } = hold('1');
 

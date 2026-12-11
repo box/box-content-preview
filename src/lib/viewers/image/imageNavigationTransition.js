@@ -92,10 +92,12 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
     if (held && held.hostEl === hostEl && !held.incoming && !held.isFading) {
         clearTimeout(held.timeout);
         held.fileId = fileId;
+        held.isRapid = true;
         const transition = held;
         transition.timeout = setTimeout(() => fadeAlone(transition), MAX_HOLD_MS);
         return false;
     }
+    const isInterrupting = !!held && held.hostEl === hostEl && !!held.incoming;
     if (held) {
         finish(held);
     }
@@ -128,6 +130,7 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         fileId,
         hostEl,
         isFading: false,
+        isRapid: isInterrupting,
         outgoing: imageEl,
         overlay,
         timeout: 0,
@@ -140,20 +143,26 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
 
 /**
  * Slides the held image out and a loaded image viewer's image in, while the overlay reshapes from
- * one image's box to the other's. Does nothing when no image is held in `hostEl`, so a preview never
- * slides in from another preview's image, as in version comparison.
+ * one image's box to the other's. Dissolves without sliding with reduced motion or for a file outside
+ * the collection. After rapid navigation (navigating again before the next image shows or while it
+ * comes in), removes the held image without animating. Does nothing when no image is held in
+ * `hostEl`, so a preview never animates in from another preview's image, as in version comparison.
  *
  * @param {Object} options
  * @param {string[]} options.collection - File IDs the user navigates through
  * @param {string} options.fileId - ID of the file the image shows
  * @param {HTMLElement} options.hostEl - Element the preview container was set up in
  * @param {HTMLImageElement} options.imageEl - The viewer's image, laid out at its loaded size
- * @param {HTMLElement} options.viewerEl - The element the image scrolls in, hidden while the copy slides in
+ * @param {HTMLElement} options.viewerEl - The element the image scrolls in, hidden while the copy animates in
  * @return {void}
  */
 export function revealImage({ collection, fileId, hostEl, imageEl, viewerEl }) {
     const transition = held;
     if (!transition || transition.hostEl !== hostEl || transition.incoming || transition.isFading) {
+        return;
+    }
+    if (transition.isRapid) {
+        finish(transition);
         return;
     }
     clearTimeout(transition.timeout);
