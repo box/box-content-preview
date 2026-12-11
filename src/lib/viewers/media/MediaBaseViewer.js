@@ -5,6 +5,7 @@ import Browser from '../../Browser';
 import MediaControls from './MediaControls';
 import PreviewError from '../../PreviewError';
 import Timer from '../../Timer';
+import { TimeFormat } from '../controls/media/TimestampControl';
 import { AnnotationInput, AnnotationState } from '../../AnnotationControlsFSM';
 import {
     BLUEPRINT_MIGRATION_MEDIA_CONTROLS,
@@ -24,6 +25,7 @@ const MEDIA_VOLUME_CACHE_KEY = 'media-volume';
 const MEDIA_AUTOPLAY_CACHE_KEY = 'media-autoplay';
 const MEDIA_PLAY_NEXT_CACHE_KEY = 'media-play-next';
 const MEDIA_SPEED_CACHE_KEY = 'media-speed';
+const MEDIA_TIME_FORMAT_CACHE_KEY = 'media-time-format';
 const MEDIA_VOLUME_INCREMENT = 0.05;
 const EMIT_WAIT_TIME_IN_MILLIS = 100;
 const SECONDS_UNIT_NAME = 'seconds';
@@ -75,6 +77,7 @@ class MediaBaseViewer extends BaseViewer {
         this.setPlayNext = this.setPlayNext.bind(this);
         this.setRate = this.setRate.bind(this);
         this.setTimeCode = this.setTimeCode.bind(this);
+        this.setTimeFormat = this.setTimeFormat.bind(this);
         this.setVolume = this.setVolume.bind(this);
         this.handleLoadStart = this.handleLoadStart.bind(this);
         this.handleCanPlay = this.handleCanPlay.bind(this);
@@ -638,6 +641,17 @@ class MediaBaseViewer extends BaseViewer {
     }
 
     /**
+     * Return the cached time format, or standard if none or an unknown one is cached
+     *
+     * @protected
+     * @return {string}
+     */
+    getTimeFormat() {
+        const timeFormat = this.cache.get(MEDIA_TIME_FORMAT_CACHE_KEY);
+        return Object.values(TimeFormat).includes(timeFormat) ? timeFormat : TimeFormat.STANDARD;
+    }
+
+    /**
      * Updates time code.
      *
      * @private
@@ -702,6 +716,18 @@ class MediaBaseViewer extends BaseViewer {
     setRate(rate) {
         this.cache.set(MEDIA_SPEED_CACHE_KEY, rate, true);
         this.handleRate();
+    }
+
+    /**
+     * Updates time format
+     *
+     * @protected
+     * @param {string} timeFormat - New time format
+     * @return {void}
+     */
+    setTimeFormat(timeFormat) {
+        this.cache.set(MEDIA_TIME_FORMAT_CACHE_KEY, timeFormat, true);
+        this.renderUI();
     }
 
     /**

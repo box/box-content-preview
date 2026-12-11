@@ -1734,11 +1734,13 @@ class DashViewer extends VideoBaseViewer {
             onSubtitleChange: this.setSubtitle,
             onSubtitlesToggle: this.toggleSubtitles,
             onTimeChange: this.handleTimeupdateFromMediaControls,
+            onTimeFormatChange: this.isAdvancedVideoPlayer ? this.setTimeFormat : undefined,
             onVolumeChange: this.setVolume,
             quality: this.selectedQuality,
             rate: this.getRate(),
             subtitle: this.getSubtitleId(),
             subtitles: this.textTracks,
+            timeFormat: this.isAdvancedVideoPlayer ? this.getTimeFormat() : undefined,
             videoAnnotationsEnabled: annotationsEnabled,
             volume: this.mediaEl.volume,
         };

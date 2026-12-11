@@ -30,6 +30,8 @@ export type Props = {
     isBlueprintEnabled?: boolean;
     isNarrowWidth?: boolean;
     mediaEl?: HTMLVideoElement | null;
+    onTimeFormatChange?: (format: TimeFormat) => void;
+    timeFormat?: TimeFormat;
 };
 
 export function formatLabel(time: number, format: TimeFormat, fps: number): string {
@@ -58,8 +60,15 @@ export default function TimestampControl({
     isBlueprintEnabled = false,
     isNarrowWidth = false,
     mediaEl,
+    onTimeFormatChange,
+    timeFormat,
 }: Props): JSX.Element {
-    const [format, setFormat] = React.useState<TimeFormat>(TimeFormat.STANDARD);
+    const [localFormat, setLocalFormat] = React.useState<TimeFormat>(TimeFormat.STANDARD);
+    const format = canChangeTimeFormat ? timeFormat ?? localFormat : TimeFormat.STANDARD;
+    const setFormat = (nextFormat: TimeFormat): void => {
+        setLocalFormat(nextFormat);
+        onTimeFormatChange?.(nextFormat);
+    };
     const [isOpen, setIsOpen] = React.useState(false);
     const containerElRef = React.useRef<HTMLDivElement>(null);
     const buttonElRef = React.useRef<HTMLButtonElement>(null);
