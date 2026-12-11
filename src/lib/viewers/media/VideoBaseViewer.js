@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import noop from 'lodash/noop';
 import throttle from 'lodash/throttle';
 import {
+    ADVANCED_VIDEO_PLAYER,
     ANNOTATOR_EVENT,
     CLASS_DARK,
     CLASS_HIDDEN,
@@ -43,6 +44,10 @@ const SEEK_FRAME_POLL_MS = 250;
 // How long a seek must take before the buffering spinner shows. Most seeks finish sooner, and
 // showing the spinner right away would make it flash.
 const SEEK_SPINNER_DELAY_MS = 200;
+// Rates that repeated J or L presses step through. Further presses stay at the last rate.
+const SHUTTLE_RATES = [2, 4, 8];
+// Browsers can't play backward, so reverse scanning seeks back on this interval.
+const REVERSE_SHUTTLE_TICK_MS = 100;
 
 export const DISCOVERABILITY_STATES = [AnnotationState.DRAWING, AnnotationState.NONE, AnnotationState.REGION_TEMP];
 
@@ -54,6 +59,15 @@ class VideoBaseViewer extends MediaBaseViewer {
 
     /** @property {HTMLElement} - Full-size padded stage around the shared V2 media frame */
     mediaStageEl;
+
+    /** @property {string|null} - 'forward' or 'reverse' while J or L scanning is active */
+    shuttleDirection = null;
+
+    /** @property {number} - Scan speed multiplier, 0 when not scanning */
+    shuttleRate = 0;
+
+    /** @property {number} - Interval that seeks backward while scanning in reverse */
+    reverseShuttleTimer = 0;
 
     /**
      * @inheritdoc
@@ -98,6 +112,7 @@ class VideoBaseViewer extends MediaBaseViewer {
 
         this.isVideoPlayerV2 = this.featureEnabled('videoPlayerV2.enabled') && this.supportsVideoPlayerV2();
         this.isVideoPosterEarlyPaint = this.isVideoPlayerV2 && this.featureEnabled('videoPosterEarlyPaint.enabled');
+        this.isAdvancedVideoPlayer = this.isVideoPlayerV2 && this.featureEnabled(ADVANCED_VIDEO_PLAYER);
         if (this.isVideoPlayerV2) {
             this.wrapperEl.classList.add('bp-media--v2');
             this.mediaContainerEl.classList.add('bp-media-container--v2');
@@ -396,9 +411,200 @@ class VideoBaseViewer extends MediaBaseViewer {
      * @return {void}
      */
     handlePlayRequest() {
+        this.exitShuttle();
         this.preloader?.showLoading();
         this.userRequestedPlay = true;
         this.togglePlay();
+    }
+
+    /**
+     * Starts scanning in a direction, or speeds up a scan already going that way.
+     * Switching direction starts again from the slowest rate.
+     *
+     * @param {string} direction - 'forward' or 'reverse'
+     * @return {void}
+     */
+    shuttle(direction) {
+        const rateIndex = this.shuttleDirection === direction ? SHUTTLE_RATES.indexOf(this.shuttleRate) + 1 : 0;
+
+        this.stopReverseShuttle();
+        this.shuttleDirection = direction;
+        this.shuttleRate = SHUTTLE_RATES[Math.min(rateIndex, SHUTTLE_RATES.length - 1)];
+
+        if (direction === 'forward') {
+            if (this.mediaEl.paused) {
+                this.preloader?.showLoading();
+                this.userRequestedPlay = true;
+                this.play().catch(() => {
+                    if (this.mediaEl?.paused) {
+                        this.exitShuttle();
+                    }
+                });
+            } else {
+                this.handleRate();
+            }
+            return;
+        }
+
+        if (!this.mediaEl.paused) {
+            this.pause(undefined, true);
+        }
+        this.handleRate();
+        this.hidePlayButton();
+        this.reverseShuttleTickTime = Date.now();
+        this.reverseShuttleTimer = window.setInterval(this.reverseShuttleTick, REVERSE_SHUTTLE_TICK_MS);
+    }
+
+    /**
+     * Seeks back by the time elapsed since the last seek at the scan rate. Skips a tick while the
+     * previous seek is still loading so slow seeks don't pile up.
+     *
+     * @private
+     * @return {void}
+     */
+    reverseShuttleTick = () => {
+        if (!this.mediaEl || this.mediaEl.currentTime <= 0) {
+            this.exitShuttle();
+            return;
+        }
+
+        if (this.mediaEl.seeking) {
+            return;
+        }
+
+        const now = Date.now();
+        const elapsedSeconds = (now - this.reverseShuttleTickTime) / 1000;
+        this.reverseShuttleTickTime = now;
+        this.quickSeek(-this.shuttleRate * elapsedSeconds);
+    };
+
+    /**
+     * @private
+     * @return {void}
+     */
+    stopReverseShuttle() {
+        if (this.reverseShuttleTimer) {
+            window.clearInterval(this.reverseShuttleTimer);
+            this.reverseShuttleTimer = 0;
+        }
+    }
+
+    /**
+     * Stops scanning, leaving the video playing or paused as it was, at the speed from settings.
+     *
+     * @return {void}
+     */
+    exitShuttle() {
+        if (!this.shuttleDirection) {
+            return;
+        }
+
+        this.stopReverseShuttle();
+        this.shuttleDirection = null;
+        this.shuttleRate = 0;
+
+        if (this.mediaEl) {
+            this.handleRate();
+            if (this.mediaEl.paused) {
+                this.showPlayButton();
+            }
+        }
+    }
+
+    /**
+     * Keeps the scan rate while scanning forward, which plays the video faster.
+     *
+     * @override
+     * @return {void}
+     */
+    handleRate() {
+        if (this.shuttleDirection === 'forward') {
+            this.mediaEl.playbackRate = this.shuttleRate;
+            if (this.controls) {
+                this.renderUI();
+            }
+            return;
+        }
+
+        super.handleRate();
+    }
+
+    /**
+     * In Advanced Player, repeated J or L presses ramp the scan speed, and K stops the scan.
+     * Otherwise J and L stay 10 second skips.
+     *
+     * @override
+     * @param {string} key - Keydown key
+     * @return {boolean} Consumed or not
+     */
+    handleKeydownReact(key) {
+        if (this.isAdvancedVideoPlayer) {
+            switch (key.toLowerCase()) {
+                case 'j':
+                    this.shuttle('reverse');
+                    return true;
+                case 'l':
+                    this.shuttle('forward');
+                    return true;
+                case 'k':
+                    if (this.shuttleDirection) {
+                        this.exitShuttle();
+                        this.pause(undefined, true);
+                        return true;
+                    }
+                    break;
+                case '0':
+                case 'home':
+                    this.exitShuttle();
+                    break;
+                case 'end':
+                    if (!Number.isFinite(this.mediaEl?.duration)) {
+                        return false;
+                    }
+                    this.exitShuttle();
+                    this.setMediaTime(this.mediaEl.duration);
+                    this.renderUI();
+                    return true;
+                default:
+                    break;
+            }
+        }
+
+        return super.handleKeydownReact(key);
+    }
+
+    /**
+     * @override
+     * @param {number} time - Time in seconds
+     * @return {void}
+     */
+    handleTimeupdateFromMediaControls(time) {
+        this.exitShuttle();
+        super.handleTimeupdateFromMediaControls(time);
+    }
+
+    /**
+     * @override
+     * @param {string} direction - 'forward' or 'back'
+     * @return {void}
+     */
+    frameStep(direction) {
+        this.exitShuttle();
+        super.frameStep(direction);
+    }
+
+    /**
+     * Keeps the play button hidden while scanning in reverse, which pauses the video between seeks.
+     *
+     * @override
+     * @return {void}
+     */
+    showPlayButton() {
+        if (this.shuttleDirection === 'reverse') {
+            return;
+        }
+
+        super.showPlayButton();
     }
 
     /**
@@ -618,6 +824,7 @@ class VideoBaseViewer extends MediaBaseViewer {
         this.preloader?.cleanupPreload?.();
 
         this.stopWaitingForSeekFrame();
+        this.stopReverseShuttle();
 
         if (this.mediaEl) {
             this.mediaEl.removeEventListener('mousemove', this.mousemoveHandler);
@@ -756,6 +963,9 @@ class VideoBaseViewer extends MediaBaseViewer {
      * @return {void}
      */
     playingHandler() {
+        if (this.shuttleDirection === 'reverse') {
+            this.exitShuttle();
+        }
         // A playing event can arrive mid-seek or before the seeked frame loads. Let the seek wait reveal the video.
         if (!this.mediaEl?.seeking && !this.seekFramePollId) {
             this.stopWaitingForSeekFrame();
@@ -773,6 +983,10 @@ class VideoBaseViewer extends MediaBaseViewer {
      * @return {void}
      */
     pauseHandler() {
+        // Forward scanning plays the video, so a pause from anywhere else (the end, a frame step) ends it
+        if (this.shuttleDirection === 'forward') {
+            this.exitShuttle();
+        }
         super.pauseHandler();
         if (this.seekFramePollId || this.mediaEl?.seeking) {
             // Still seeking. handleSeekFrameReady() swaps the spinner back for the play button.

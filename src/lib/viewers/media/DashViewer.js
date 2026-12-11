@@ -1640,6 +1640,7 @@ class DashViewer extends VideoBaseViewer {
      * Steps one frame forward or backward. Pauses video if playing.
      */
     frameStep(direction) {
+        this.exitShuttle();
         this.isScrubbing = true;
 
         const fps = getVideoFps(this.player);
@@ -1737,6 +1738,8 @@ class DashViewer extends VideoBaseViewer {
             onVolumeChange: this.setVolume,
             quality: this.selectedQuality,
             rate: this.getRate(),
+            shuttleDirection: this.shuttleDirection,
+            shuttleRate: this.shuttleRate,
             subtitle: this.getSubtitleId(),
             subtitles: this.textTracks,
             videoAnnotationsEnabled: annotationsEnabled,

@@ -180,6 +180,36 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             });
         });
 
+        test.each`
+            flags                                                       | expected
+            ${['videoPlayerV2.enabled', 'advancedVideoPlayer.enabled']} | ${true}
+            ${['videoPlayerV2.enabled']}                                | ${false}
+            ${['advancedVideoPlayer.enabled']}                          | ${false}
+        `('should set isAdvancedVideoPlayer to $expected when $flags are on', ({ flags, expected }) => {
+            const { lowerLights } = VideoBaseViewer.prototype;
+
+            Object.defineProperty(VideoBaseViewer.prototype, 'lowerLights', {
+                value: jest.fn(),
+            });
+            Object.defineProperty(BaseViewer.prototype, 'setup', { value: jest.fn() });
+            videoBase = new VideoBaseViewer({
+                file: {
+                    id: 1,
+                },
+                container: containerEl,
+            });
+            videoBase.useReactControls = jest.fn().mockReturnValue(false);
+            jest.spyOn(videoBase, 'featureEnabled').mockImplementation(flag => flags.includes(flag));
+            videoBase.containerEl = containerEl;
+            videoBase.setup();
+
+            expect(videoBase.isAdvancedVideoPlayer).toBe(expected);
+
+            Object.defineProperty(VideoBaseViewer.prototype, 'lowerLights', {
+                value: lowerLights,
+            });
+        });
+
         test('should not add V2 classes when videoPlayerV2 feature is disabled', () => {
             const { lowerLights } = VideoBaseViewer.prototype;
 
@@ -1037,6 +1067,174 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             videoBase.pauseHandler();
 
             expect(videoBase.hideLoadingIcon).toBeCalled();
+        });
+    });
+
+    describe('J/L shuttle', () => {
+        beforeEach(() => {
+            jest.useFakeTimers();
+            videoBase.isAdvancedVideoPlayer = true;
+            videoBase.mediaControls = null;
+            videoBase.mediaEl.playbackRate = 1;
+            Object.defineProperty(videoBase.mediaEl, 'duration', { configurable: true, value: 100 });
+            videoBase.mediaEl.currentTime = 50;
+            jest.spyOn(videoBase, 'play').mockImplementation(() => {
+                Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: false });
+                videoBase.handleRate();
+                return Promise.resolve();
+            });
+            jest.spyOn(videoBase, 'pause').mockImplementation(() => {
+                Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: true });
+            });
+            jest.spyOn(videoBase.cache, 'get').mockReturnValue('1.0');
+        });
+
+        afterEach(() => {
+            jest.useRealTimers();
+        });
+
+        test('should ramp forward through 2x, 4x, and 8x on repeated L presses', () => {
+            const rates = [1, 2, 3, 4, 5].map(() => {
+                videoBase.handleKeydownReact('l');
+                return videoBase.mediaEl.playbackRate;
+            });
+
+            expect(rates).toEqual([2, 4, 8, 8, 8]);
+            expect(videoBase.shuttleDirection).toBe('forward');
+            expect(videoBase.play).toHaveBeenCalledTimes(1);
+        });
+
+        test('should ramp reverse through 2x, 4x, and 8x on repeated J presses', () => {
+            const rates = [1, 2, 3, 4, 5].map(() => {
+                videoBase.handleKeydownReact('j');
+                return videoBase.shuttleRate;
+            });
+
+            expect(rates).toEqual([2, 4, 8, 8, 8]);
+            expect(videoBase.shuttleDirection).toBe('reverse');
+        });
+
+        test('should restart at 2x when switching direction', () => {
+            videoBase.handleKeydownReact('l');
+            videoBase.handleKeydownReact('l');
+            videoBase.handleKeydownReact('j');
+
+            expect(videoBase.shuttleDirection).toBe('reverse');
+            expect(videoBase.shuttleRate).toBe(2);
+            expect(videoBase.mediaEl.playbackRate).toBe(1);
+        });
+
+        test('should seek backward at the scan rate in reverse', () => {
+            videoBase.handleKeydownReact('j');
+            videoBase.handleKeydownReact('j');
+
+            jest.advanceTimersByTime(1000);
+
+            expect(videoBase.mediaEl.currentTime).toBeCloseTo(46);
+        });
+
+        test('should wait for a pending seek before seeking again', () => {
+            jest.spyOn(videoBase, 'quickSeek');
+            Object.defineProperty(videoBase.mediaEl, 'seeking', { configurable: true, value: true });
+            videoBase.handleKeydownReact('j');
+
+            jest.advanceTimersByTime(500);
+
+            expect(videoBase.quickSeek).not.toHaveBeenCalled();
+        });
+
+        test('should stop reverse scanning at the start', () => {
+            videoBase.mediaEl.currentTime = 0;
+            videoBase.handleKeydownReact('j');
+
+            jest.advanceTimersByTime(100);
+
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.reverseShuttleTimer).toBe(0);
+        });
+
+        test('should keep the play button hidden while scanning in reverse', () => {
+            videoBase.handleKeydownReact('j');
+            const playButtonEl = videoBase.playButtonEl || videoBase.playContainerEl;
+
+            videoBase.showPlayButton();
+
+            expect(playButtonEl?.classList.contains(CLASS_HIDDEN) ?? true).toBe(true);
+        });
+
+        test('should stop scanning and pause on K', () => {
+            videoBase.handleKeydownReact('l');
+
+            expect(videoBase.handleKeydownReact('k')).toBe(true);
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.mediaEl.playbackRate).toBe(1);
+            expect(videoBase.pause).toHaveBeenCalledWith(undefined, true);
+        });
+
+        test('should end forward scanning when the video pauses', () => {
+            videoBase.handleKeydownReact('l');
+
+            videoBase.pauseHandler();
+
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.mediaEl.playbackRate).toBe(1);
+        });
+
+        test('should end scanning on a play request', () => {
+            jest.spyOn(videoBase, 'togglePlay').mockImplementation();
+            videoBase.handleKeydownReact('j');
+
+            videoBase.handlePlayRequest();
+
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.reverseShuttleTimer).toBe(0);
+            expect(videoBase.togglePlay).toHaveBeenCalled();
+        });
+
+        test('should end scanning when the time is changed from the controls', () => {
+            videoBase.handleKeydownReact('j');
+
+            videoBase.handleTimeupdateFromMediaControls(10);
+
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.mediaEl.currentTime).toBe(10);
+        });
+
+        test('should keep J and L as 10 second skips without Advanced Player', () => {
+            videoBase.isAdvancedVideoPlayer = false;
+
+            videoBase.handleKeydownReact('l');
+
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.mediaEl.currentTime).toBe(60);
+        });
+
+        test.each(['0', 'home'])('should end scanning on %s and seek to the start', key => {
+            videoBase.handleKeydownReact('l');
+
+            expect(videoBase.handleKeydownReact(key)).toBe(true);
+
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.mediaEl.currentTime).toBe(0);
+        });
+
+        test('should end scanning on End and seek to the end', () => {
+            videoBase.handleKeydownReact('j');
+
+            expect(videoBase.handleKeydownReact('end')).toBe(true);
+
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.reverseShuttleTimer).toBe(0);
+            expect(videoBase.mediaEl.currentTime).toBe(100);
+        });
+
+        test('should stop the reverse interval on destroy', () => {
+            videoBase.handleKeydownReact('j');
+
+            videoBase.destroy();
+
+            expect(videoBase.reverseShuttleTimer).toBe(0);
+            videoBase = null;
         });
     });
 
