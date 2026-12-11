@@ -1205,6 +1205,28 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 });
             });
 
+            test('should start polling the webp preload rep after showing the preload if docfirst pages enabled', () => {
+                docBase.docFirstPagesEnabled = true;
+                jest.spyOn(Date, 'now').mockReturnValue(1000);
+                const showPreloadStub = jest.spyOn(docBase, 'showPreload').mockImplementation();
+                const pollStub = jest.spyOn(docBase, 'pollWebpPreloadRep').mockImplementation();
+
+                return docBase.load().then(() => {
+                    expect(pollStub).toHaveBeenCalledWith(1000);
+                    expect(showPreloadStub.mock.invocationCallOrder[0]).toBeLessThan(
+                        pollStub.mock.invocationCallOrder[0],
+                    );
+                });
+            });
+
+            test('should not poll the webp preload rep if docfirst pages disabled', () => {
+                const pollStub = jest.spyOn(docBase, 'pollWebpPreloadRep').mockImplementation();
+
+                return docBase.load().then(() => {
+                    expect(pollStub).not.toHaveBeenCalled();
+                });
+            });
+
             test('should set pdfUrl from createContentUrlV2', () => {
                 jest.spyOn(docBase, 'createContentUrlV2').mockReturnValue('url-without-token');
 
@@ -1626,6 +1648,250 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 await flush();
 
                 expect(stubs.consoleWarn).not.toBeCalled();
+            });
+        });
+
+        describe('pollWebpPreloadRep()', () => {
+            const flush = () =>
+                new Promise(resolve => {
+                    setTimeout(resolve, 0);
+                });
+            const loadStartTime = 1000;
+            let webpRep;
+            let jpegRep;
+            let repStatus;
+
+            beforeEach(() => {
+                webpRep = { representation: 'webp', status: { state: STATUS_PENDING } };
+                jpegRep = { representation: 'jpg', status: { state: STATUS_PENDING } };
+                docBase.options.file = { id: '0', representations: { entries: [webpRep, jpegRep] } };
+                docBase.options.representation = { representation: 'pdf', status: { state: STATUS_PENDING } };
+                docBase.options.features = { docFirstPages: { enabled: true, isWebpPreloadPollingEnabled: true } };
+                docBase.docFirstPagesEnabled = true;
+                docBase.preloader = { config: {} };
+                repStatus = { getPromise: jest.fn().mockResolvedValue(), removeListener: jest.fn() };
+                jest.spyOn(docBase, 'canShowPreload').mockReturnValue(true);
+                jest.spyOn(docBase, 'getRepStatus').mockReturnValue(repStatus);
+                jest.spyOn(docBase, 'showPolledWebpPreload').mockImplementation();
+                stubs.consoleWarn = jest.spyOn(console, 'warn').mockImplementation();
+            });
+
+            test.each([STATUS_NONE, STATUS_PENDING])(
+                'should poll the webp preload rep and show it once ready (%s)',
+                async state => {
+                    webpRep.status.state = state;
+
+                    docBase.pollWebpPreloadRep(loadStartTime);
+                    await flush();
+
+                    expect(docBase.getRepStatus).toHaveBeenCalledWith(webpRep, {
+                        backoff: { factor: 1.5, maxIntervalMs: 5000, maxWaitMs: LOAD_TIMEOUT_MS },
+                    });
+                    expect(repStatus.removeListener).toHaveBeenCalledWith(
+                        'conversionpending',
+                        docBase.resetLoadTimeout,
+                    );
+                    expect(docBase.showPolledWebpPreload).toHaveBeenCalledWith(loadStartTime);
+                },
+            );
+
+            test.each([
+                [
+                    'the preload images were prefetched',
+                    () => {
+                        docBase.preloaderImagesPrefetched = true;
+                    },
+                ],
+                ['showPreloadForNonPaged is off, so only the loading mask was shown', () => {}],
+            ])('should poll when the jpg preload rep is ready but %s', async (_, setUp) => {
+                jpegRep.status.state = STATUS_SUCCESS;
+                setUp();
+
+                docBase.pollWebpPreloadRep(loadStartTime);
+                await flush();
+
+                expect(docBase.showPolledWebpPreload).toHaveBeenCalledWith(loadStartTime);
+            });
+
+            test.each([
+                [
+                    'doc first pages is off',
+                    () => {
+                        docBase.docFirstPagesEnabled = false;
+                    },
+                ],
+                [
+                    'the isWebpPreloadPollingEnabled option is off',
+                    () => {
+                        docBase.options.features = { docFirstPages: { enabled: true } };
+                    },
+                ],
+                [
+                    'the viewer is destroyed',
+                    () => {
+                        jest.spyOn(docBase, 'isDestroyed').mockReturnValue(true);
+                    },
+                ],
+                [
+                    'a preload cannot be shown',
+                    () => {
+                        docBase.canShowPreload.mockReturnValue(false);
+                    },
+                ],
+                [
+                    'the webp preload rep is already being polled',
+                    () => {
+                        docBase.webpPreloadRepStatus = repStatus;
+                    },
+                ],
+                [
+                    'the file has no webp preload rep',
+                    () => {
+                        docBase.options.file.representations.entries = [jpegRep];
+                    },
+                ],
+                [
+                    'the webp preload rep is already ready',
+                    () => {
+                        webpRep.status.state = STATUS_SUCCESS;
+                    },
+                ],
+                [
+                    'the main rep is already ready',
+                    () => {
+                        docBase.options.representation.status.state = STATUS_SUCCESS;
+                    },
+                ],
+                [
+                    'the jpg preload was shown',
+                    () => {
+                        jpegRep.status.state = STATUS_SUCCESS;
+                        docBase.preloader.config.showPreloadForNonPaged = true;
+                    },
+                ],
+            ])('should not poll when %s', (_, setUp) => {
+                setUp();
+
+                docBase.pollWebpPreloadRep(loadStartTime);
+
+                expect(docBase.getRepStatus).not.toHaveBeenCalled();
+            });
+
+            test('should show the webp preload once a real poll sees the rep finish converting', async () => {
+                docBase.getRepStatus.mockRestore();
+                docBase.showPolledWebpPreload.mockRestore();
+                Object.assign(webpRep, {
+                    status: { state: STATUS_NONE },
+                    info: { url: 'https://info' },
+                    content: { url_template: 'https://webp/{+asset_path}' },
+                    metadata: { pages: 3 },
+                });
+                docBase.docFirstPagesEnabled = true;
+                docBase.preloader = new DocFirstPreloader();
+                const preloaderShowStub = jest.spyOn(docBase.preloader, 'showPreload').mockImplementation();
+                jest.spyOn(docBase.api, 'get').mockResolvedValue({ status: { state: STATUS_SUCCESS } });
+                jest.spyOn(docBase, 'createContentUrlV2').mockImplementation(url => url);
+
+                docBase.pollWebpPreloadRep(loadStartTime);
+                await flush();
+                await flush();
+
+                expect(preloaderShowStub).toHaveBeenCalledWith(
+                    null,
+                    docBase.containerEl,
+                    `https://webp/${PAGED_URL_TEMPLATE_PAGE_NUMBER_HOLDER}`,
+                    3,
+                    docBase,
+                    expect.any(Object),
+                );
+            });
+
+            test.each([
+                [false, [[expect.stringContaining('webp preload rep'), expect.any(Error)]]],
+                [true, []],
+            ])(
+                'should not show the preload when polling fails, and warn only if the viewer is alive (destroyed: %s)',
+                async (isDestroyed, expectedWarnings) => {
+                    repStatus.getPromise.mockRejectedValue(new Error('conversion failed'));
+
+                    docBase.pollWebpPreloadRep(loadStartTime);
+                    jest.spyOn(docBase, 'isDestroyed').mockReturnValue(isDestroyed);
+                    await flush();
+
+                    expect(docBase.showPolledWebpPreload).not.toHaveBeenCalled();
+                    expect(stubs.consoleWarn.mock.calls).toEqual(expectedWarnings);
+                },
+            );
+
+            test('should stop polling when the viewer is destroyed', () => {
+                docBase.getRepStatus.mockRestore();
+                docBase.pollWebpPreloadRep(loadStartTime);
+                const destroyStub = jest.spyOn(docBase.webpPreloadRepStatus, 'destroy');
+
+                docBase.destroy();
+
+                expect(destroyStub).toHaveBeenCalled();
+            });
+        });
+
+        describe('showPolledWebpPreload()', () => {
+            beforeEach(() => {
+                docBase.preloader = new DocFirstPreloader();
+                jest.spyOn(docBase, 'showPreload').mockImplementation();
+                stubs.emitMetric = jest.spyOn(docBase, 'emitMetric').mockImplementation();
+            });
+
+            test('should show the preload and report the time from load to its first render', () => {
+                jest.spyOn(Date, 'now').mockReturnValue(5000);
+
+                docBase.showPolledWebpPreload(1000);
+                docBase.preloader.emit('firstRender');
+
+                expect(docBase.showPreload).toHaveBeenCalled();
+                expect(stubs.emitMetric).toHaveBeenCalledWith({
+                    name: LOAD_METRIC.polledPreloadRenderTime,
+                    data: 4000,
+                });
+            });
+
+            test('should clear a mask-only preload wrapper before showing the webp preload', () => {
+                const hidePreloadStub = jest.spyOn(docBase.preloader, 'hidePreload').mockImplementation();
+
+                docBase.showPolledWebpPreload(1000);
+
+                expect(hidePreloadStub).toHaveBeenCalledWith(true);
+                expect(hidePreloadStub.mock.invocationCallOrder[0]).toBeLessThan(
+                    docBase.showPreload.mock.invocationCallOrder[0],
+                );
+            });
+
+            test('should not report the metric when the preload renders after the viewer is destroyed', () => {
+                docBase.showPolledWebpPreload(1000);
+                jest.spyOn(docBase, 'isDestroyed').mockReturnValue(true);
+                docBase.preloader.emit('firstRender');
+
+                expect(stubs.emitMetric).not.toHaveBeenCalled();
+            });
+
+            test.each([
+                [
+                    'pdf.js has rendered a page',
+                    () => {
+                        docBase.somePageRendered = true;
+                    },
+                ],
+                [
+                    'the viewer is destroyed',
+                    () => {
+                        jest.spyOn(docBase, 'isDestroyed').mockReturnValue(true);
+                    },
+                ],
+            ])('should not show the preload when %s', (_, setUp) => {
+                setUp();
+
+                docBase.showPolledWebpPreload(1000);
+
+                expect(docBase.showPreload).not.toHaveBeenCalled();
             });
         });
 
@@ -5121,6 +5387,14 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 docBase.pagerenderedHandler(docBase.event);
                 expect(stubs.initThumbnails).not.toBeCalled();
                 expect(docBase.renderUI).toBeCalled();
+            });
+
+            test('should stop polling the webp preload rep once the first page renders', () => {
+                docBase.webpPreloadRepStatus = { destroy: jest.fn() };
+
+                docBase.pagerenderedHandler(docBase.event);
+
+                expect(docBase.webpPreloadRepStatus.destroy).toHaveBeenCalled();
             });
 
             test('should emit doc first pages metric if webp representation is available', () => {

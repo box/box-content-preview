@@ -79,6 +79,7 @@ import Timer from '../../Timer';
 import { getFeatureConfig, isFeatureEnabled } from '../../featureChecking';
 
 const DOC_FIRST_PAGES_ENABLED = 'docFirstPages.enabled';
+const DOC_FIRST_PAGES_WEBP_PRELOAD_POLLING = 'docFirstPages.isWebpPreloadPollingEnabled';
 const ENABLE_PDFJS_FORK = 'enablePdfjsFork';
 const ENABLE_READ_ONLY_FORM_FIELDS = 'enableReadOnlyFormFields';
 
@@ -132,6 +133,7 @@ const MAX_OPERATION_PAGES = 5; // Check only the first 5 pages
 const MAX_OPERATIONS_ERROR_MESSAGE = 'Too many drawing operations';
 const EXTENSIONS_WITH_OPERATION_LIMIT = ['dwg', 'dxf', 'numbers', 'xlsx'];
 const OCR_PDF_POLL_BACKOFF = { factor: 1.5, maxIntervalMs: 10000, maxWaitMs: 10 * 60 * 1000 };
+const WEBP_PRELOAD_POLL_BACKOFF = { factor: 1.5, maxIntervalMs: 5000, maxWaitMs: LOAD_TIMEOUT_MS };
 const ANNOTATION_DRAFT_OPEN_STATUSES = ['create', 'update', 'started', 'staged'];
 const ANNOTATION_DRAFT_CLOSED_STATUSES = ['cancel', 'init'];
 
@@ -154,6 +156,9 @@ export function checkPdfOperationLimit(doc, maxPages = MAX_OPERATION_PAGES, oper
         )
         .then(total => total > operationLimit);
 }
+
+const isConversionPending = representation =>
+    [STATUS_NONE, STATUS_PENDING].includes(RepStatus.getStatus(representation));
 
 class DocBaseViewer extends BaseViewer {
     //--------------------------------------------------------------------------
@@ -181,6 +186,9 @@ class DocBaseViewer extends BaseViewer {
 
     /** @property {number} - Page selected from a thumbnail before pdf.js had any pages */
     pageSelectedBeforeLoad;
+
+    /** @property {RepStatus} - Set at most once per viewer, so a retried load() never starts a second poll */
+    webpPreloadRepStatus;
 
     /**
      * @inheritdoc
@@ -640,28 +648,17 @@ class DocBaseViewer extends BaseViewer {
      * @return {void}
      */
     showPreload() {
-        const { file } = this.options;
-        const isWatermarked = file && file.watermark_info && file.watermark_info.is_watermarked;
-
-        // Don't show preload if there's a cached page or startAt is set and > 1 since preloads are only for the 1st page
-        // Also don't show preloads for watermarked files
-        if (
-            !this.preloader ||
-            isWatermarked ||
-            (this.startPageNum && this.startPageNum !== 1) ||
-            this.getCachedPage() !== 1
-        ) {
+        if (!this.canShowPreload()) {
             return;
         }
 
-        // Don't show preload if there is no preload rep, the 'preload' viewer option isn't set, or the rep isn't ready
+        const { file } = this.options;
         const preloadRep = getRepresentation(file, PRELOAD_REP_NAME);
         const preloadRepPaged = getRepresentation(file, PRELOAD_PAGED_REP_NAME);
         const pagedWebpRepReady = preloadRepPaged && this.isRepresentationReady(preloadRepPaged);
         const jpegRepReady = preloadRep && this.isRepresentationReady(preloadRep);
-        const preloadOption = this.getViewerOption('preload');
 
-        if ((!pagedWebpRepReady && !jpegRepReady) || !preloadOption) {
+        if (!pagedWebpRepReady && !jpegRepReady) {
             return;
         }
 
@@ -695,6 +692,104 @@ class DocBaseViewer extends BaseViewer {
     }
 
     /**
+     * Preloads only cover page 1, so a cached page or startAt other than 1 rules one out, as does a
+     * watermark or the 'preload' viewer option being off.
+     *
+     * @return {boolean} Whether a preload may be shown for this file
+     */
+    canShowPreload() {
+        const { file } = this.options;
+        const isWatermarked = file && file.watermark_info && file.watermark_info.is_watermarked;
+
+        return (
+            !!this.preloader &&
+            !isWatermarked &&
+            (!this.startPageNum || this.startPageNum === 1) &&
+            this.getCachedPage() === 1 &&
+            !!this.getViewerOption('preload')
+        );
+    }
+
+    /**
+     * Starts polling the webp preload rep when it and the main rep are both still converting, and
+     * shows it once it's ready. Polling stops at the first page render.
+     *
+     * @param {number} loadStartTime - When load() started, in ms since the epoch
+     * @return {void}
+     */
+    pollWebpPreloadRep(loadStartTime) {
+        if (
+            this.isDestroyed() ||
+            !this.docFirstPagesEnabled ||
+            !this.featureEnabled(DOC_FIRST_PAGES_WEBP_PRELOAD_POLLING) ||
+            this.webpPreloadRepStatus ||
+            !this.canShowPreload()
+        ) {
+            return;
+        }
+
+        const { file, representation } = this.options;
+        const webpPreloadRep = getRepresentation(file, PRELOAD_PAGED_REP_NAME);
+        if (
+            !webpPreloadRep ||
+            !isConversionPending(webpPreloadRep) ||
+            !isConversionPending(representation) ||
+            this.isJpegPreloadShown()
+        ) {
+            return;
+        }
+
+        this.webpPreloadRepStatus = this.getRepStatus(webpPreloadRep, { backoff: WEBP_PRELOAD_POLL_BACKOFF });
+        this.webpPreloadRepStatus.removeListener('conversionpending', this.resetLoadTimeout);
+        this.webpPreloadRepStatus.getPromise().then(
+            () => this.showPolledWebpPreload(loadStartTime),
+            err => {
+                if (!this.isDestroyed()) {
+                    console.warn('Stopped polling the webp preload rep', err); // eslint-disable-line no-console
+                }
+            },
+        );
+    }
+
+    /**
+     * Matches the branches of showPreload and DocFirstPreloader.showPreload that draw the jpg. With
+     * the jpg ready, the other branches show only the loading mask, or nothing when images were prefetched.
+     *
+     * @return {boolean} Whether showPreload drew the jpg preload
+     */
+    isJpegPreloadShown() {
+        const jpegPreloadRep = getRepresentation(this.options.file, PRELOAD_REP_NAME);
+        return (
+            !!jpegPreloadRep &&
+            this.isRepresentationReady(jpegPreloadRep) &&
+            !this.preloaderImagesPrefetched &&
+            !!this.preloader.config?.showPreloadForNonPaged
+        );
+    }
+
+    /**
+     * Shows the webp preload and reports the time from load to its first render. RepStatus writes
+     * the ready status onto the file's rep, and that's what showPreload checks.
+     *
+     * @param {number} loadStartTime - When load() started, in ms since the epoch
+     * @return {void}
+     */
+    showPolledWebpPreload(loadStartTime) {
+        if (this.isDestroyed() || this.somePageRendered) {
+            return;
+        }
+
+        this.preloader.once('firstRender', () => {
+            if (!this.isDestroyed()) {
+                this.emitMetric({ name: LOAD_METRIC.polledPreloadRenderTime, data: Date.now() - loadStartTime });
+            }
+        });
+        // Clears the empty wrapper that a mask-only first showPreload leaves covering the viewer.
+        this.preloader.hidePreload(true);
+        this.showPreload();
+    }
+
+    /**
      * Cleans up the preload (first page as an image). Should be called when full
      * document is loaded.
      *
@@ -721,8 +816,10 @@ class DocBaseViewer extends BaseViewer {
             // If there is an error and we are in a retry don't
             // re-render the preloader. Use the existing one.
             if (!this.preloader?.retrievedPagesCount) {
+                const loadStartTime = Date.now();
                 this.loadAssets(EXIF_READER).then(() => {
                     this.showPreload();
+                    this.pollWebpPreloadRep(loadStartTime);
                 });
             }
         } else {
@@ -2239,6 +2336,7 @@ class DocBaseViewer extends BaseViewer {
         // Cleanup preload after a page is rendered
         if (!this.somePageRendered) {
             this.hidePreload();
+            this.webpPreloadRepStatus?.destroy();
             this.somePageRendered = true;
 
             if (this.options.enableThumbnailsSidebar) {

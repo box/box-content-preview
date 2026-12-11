@@ -1,3 +1,15 @@
+## 3.163.0 (2026-12-11)
+
+* feat(doc): poll the webp preload rep while the main rep converts (#2015) ([ca57a30](https://github.com/box/box-content-preview/commit/ca57a30)), closes [#2015](https://github.com/box/box-content-preview/issues/2015)
+
+## 3.162.0 (2026-12-10)
+
+* feat(doc): render PDF form fields as scrollable read-only controls (#1974) ([6e91aad](https://github.com/box/box-content-preview/commit/6e91aad)), closes [#1974](https://github.com/box/box-content-preview/issues/1974)
+* feat(image): skip the navigation animation on rapid image navigation (#2011) ([039f043](https://github.com/box/box-content-preview/commit/039f043)), closes [#2011](https://github.com/box/box-content-preview/issues/2011)
+* feat(video): add the filmstrip_v2 loader (#2009) ([ba6890f](https://github.com/box/box-content-preview/commit/ba6890f)), closes [#2009](https://github.com/box/box-content-preview/issues/2009)
+* feat(video): show filmstrip_v2 tiles in the scrubber hover card (#2010) ([6d98aa9](https://github.com/box/box-content-preview/commit/6d98aa9)), closes [#2010](https://github.com/box/box-content-preview/issues/2010)
+* fix(doc): fall back to image size when preload EXIF parsing throws (#2012) ([f5ff187](https://github.com/box/box-content-preview/commit/f5ff187)), closes [#2012](https://github.com/box/box-content-preview/issues/2012)
+
 ## 3.161.0 (2026-12-10)
 
 * feat(image): slide between images on collection navigation (#2007) ([f3859d4](https://github.com/box/box-content-preview/commit/f3859d4)), closes [#2007](https://github.com/box/box-content-preview/issues/2007)
