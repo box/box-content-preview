@@ -127,7 +127,7 @@ export default function FilmstripV2({
                         }}
                     />
                 )}
-                {(sheets ? !tile : isLoading) && (
+                {(sheets ? !tile && !sheets.isSheetUnavailableAt(time) : isLoading) && (
                     <div className="bp-crawler" data-testid="bp-FilmstripV2-crawler">
                         <div />
                         <div />

@@ -9,6 +9,11 @@ const DEFAULT_MAX_DECODED_BYTES = 24 * 1024 * 1024;
 const DEFAULT_PRELOAD_CONCURRENCY = 1;
 // About 2 hours of video at 64 s per sheet
 const DEFAULT_PRELOAD_MAX_SHEETS = 120;
+// Waits before each manifest retry, so a brief outage while the video opens doesn't cost the thumbnails
+const DEFAULT_MANIFEST_RETRY_DELAYS_MS = [1000, 3000];
+// Failed downloads or decodes after which a sheet isn't requested again this session
+const MAX_SHEET_FAILURES = 3;
+const HTTP_TOO_MANY_REQUESTS = 429;
 
 export type Options = {
     /** Builds the content URL for one asset of the rep */
@@ -17,11 +22,15 @@ export type Options = {
     fetchBlobUrl: (url: string, signal: AbortSignal) => Promise<string>;
     fetchJson: (url: string, signal: AbortSignal) => Promise<unknown>;
     loadImage?: (url: string) => Promise<HTMLImageElement>;
+    /** Waits before each manifest retry; its length is the number of retries */
+    manifestRetryDelaysMs?: number[];
     /** Memory budget for decoded sheets. Downloaded sheets stay compressed outside it. */
     maxDecodedBytes?: number;
     onMetric?: (event: string, data: Record<string, unknown>) => void;
     /** Called once a sheet can be drawn */
     onSheetReady?: (sheet: number) => void;
+    /** Called once a sheet has failed too often to be requested again */
+    onSheetUnavailable?: (sheet: number) => void;
     /** Sheets downloaded at once while preloading, until setPreloadConcurrency() changes it */
     preloadConcurrency?: number;
     /** Filmstrips of up to this many sheets download every sheet; 0 turns preloading off */
@@ -49,6 +58,23 @@ function whenAborted(signal: AbortSignal): Promise<void> {
         }
         signal.addEventListener('abort', () => resolve(), { once: true });
     });
+}
+
+/** Settles after the delay, or as soon as the signal aborts */
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+    return new Promise(resolve => {
+        const timeoutId = window.setTimeout(resolve, ms);
+        whenAborted(signal).then(() => {
+            window.clearTimeout(timeoutId);
+            resolve();
+        });
+    });
+}
+
+/** A 4xx other than 429 won't change on a retry. An error without a status may be anything, so it's retried. */
+function isRetryableError(error: unknown): boolean {
+    const status = (error as { response?: { status?: number } } | undefined)?.response?.status;
+    return !status || status < 400 || status >= 500 || status === HTTP_TOO_MANY_REQUESTS;
 }
 
 /**
@@ -94,11 +120,15 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
     manifest?: FilmstripV2Manifest;
 
+    manifestRetryDelaysMs: number[];
+
     maxDecodedBytes: number;
 
     onMetric?: Options['onMetric'];
 
     onSheetReady?: Options['onSheetReady'];
+
+    onSheetUnavailable?: Options['onSheetUnavailable'];
 
     pendingBlobs = new Map<number, Promise<string | undefined>>();
 
@@ -117,6 +147,9 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
 
     repReady?: Promise<unknown>;
 
+    /** Failed downloads and decodes of each sheet this session */
+    sheetFailures = new Map<number, number>();
+
     /** Built once per sheet: each build gets a new cache buster, which would defeat the HTTP cache */
     sheetUrls = new Map<number, string>();
 
@@ -131,9 +164,11 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         fetchBlobUrl,
         fetchJson,
         loadImage = decodeImage,
+        manifestRetryDelaysMs = DEFAULT_MANIFEST_RETRY_DELAYS_MS,
         maxDecodedBytes = DEFAULT_MAX_DECODED_BYTES,
         onMetric,
         onSheetReady,
+        onSheetUnavailable,
         preloadConcurrency = DEFAULT_PRELOAD_CONCURRENCY,
         preloadMaxSheets = DEFAULT_PRELOAD_MAX_SHEETS,
         repReady,
@@ -143,9 +178,11 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         this.fetchBlobUrl = fetchBlobUrl;
         this.fetchJson = fetchJson;
         this.loadImage = loadImage;
+        this.manifestRetryDelaysMs = manifestRetryDelaysMs;
         this.maxDecodedBytes = maxDecodedBytes;
         this.onMetric = onMetric;
         this.onSheetReady = onSheetReady;
+        this.onSheetUnavailable = onSheetUnavailable;
         this.setPreloadConcurrency(preloadConcurrency);
         this.preloadMaxSheets = preloadMaxSheets;
         this.repReady = repReady;
@@ -192,36 +229,55 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         }
 
         const startTime = performance.now();
-        let raw: unknown;
-
-        try {
-            raw = await this.fetchJson(this.createUrl(MANIFEST_ASSET), this.abortController.signal);
-        } catch {
-            raw = undefined;
-        }
+        const { attempts, raw } = await this.fetchManifest();
 
         if (this.isDestroyed) {
             return undefined;
         }
 
-        // The API client resolves a request that got no response, e.g. a network failure, with nothing
         if (raw === undefined) {
-            return this.setUnavailable('load_failed');
+            return this.setUnavailable('load_failed', { attempts });
         }
 
         const manifest = validateManifest(raw);
         if (!manifest) {
-            return this.setUnavailable('invalid_manifest');
+            return this.setUnavailable('invalid_manifest', { attempts });
         }
 
         this.manifest = manifest;
         this.onMetric?.(FILMSTRIP_V2_METRIC.manifestLoaded, {
+            attempts,
             duration: manifest.duration,
             duration_ms: Math.round(performance.now() - startTime),
             sheets: manifest.sheets,
         });
 
         return manifest;
+    }
+
+    /**
+     * Requests the manifest, retrying a failure that a retry can fix after each of manifestRetryDelaysMs
+     *
+     * @return the response, undefined if every attempt failed, and how many requests it took
+     */
+    async fetchManifest(attempts = 1): Promise<{ attempts: number; raw: unknown }> {
+        let raw: unknown;
+        let isRetryable = true;
+
+        try {
+            // The API client resolves a request that got no response, e.g. a network failure, with nothing
+            raw = await this.fetchJson(this.createUrl(MANIFEST_ASSET), this.abortController.signal);
+        } catch (error) {
+            isRetryable = isRetryableError(error);
+        }
+
+        const delayMs = this.manifestRetryDelaysMs[attempts - 1];
+        if (this.isDestroyed || raw !== undefined || !isRetryable || delayMs === undefined) {
+            return { attempts, raw };
+        }
+
+        await wait(delayMs, this.abortController.signal);
+        return this.isDestroyed ? { attempts, raw } : this.fetchManifest(attempts + 1);
     }
 
     /**
@@ -254,6 +310,26 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         return !!this.manifest && this.blobUrls.has(getSheetForTime(this.manifest, time));
     }
 
+    /** Whether the sheet for a time failed too often to be requested again, so it won't have a tile */
+    isSheetUnavailableAt(time: number): boolean {
+        return !!this.manifest && this.isSheetUnavailable(getSheetForTime(this.manifest, time));
+    }
+
+    isSheetUnavailable(sheet: number): boolean {
+        return (this.sheetFailures.get(sheet) ?? 0) >= MAX_SHEET_FAILURES;
+    }
+
+    reportSheetFailure(sheet: number, data: Record<string, unknown>): void {
+        const failures = (this.sheetFailures.get(sheet) ?? 0) + 1;
+        this.sheetFailures.set(sheet, failures);
+
+        const isUnavailable = failures === MAX_SHEET_FAILURES;
+        this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { ...data, gave_up: isUnavailable, sheet });
+        if (isUnavailable) {
+            this.onSheetUnavailable?.(sheet);
+        }
+    }
+
     /** Whether the filmstrip is short enough to download every sheet */
     canPreload(): boolean {
         return !!this.manifest && this.manifest.sheets <= this.preloadMaxSheets;
@@ -269,7 +345,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         }
 
         this.preloadQueue = Array.from({ length: this.manifest.sheets }, (_, index) => index + 1).filter(
-            sheet => !this.blobUrls.has(sheet) && !this.activePreloads.has(sheet),
+            sheet => !this.blobUrls.has(sheet) && !this.activePreloads.has(sheet) && !this.isSheetUnavailable(sheet),
         );
         this.preloadFocusSheet = undefined;
         this.sortPreloadAround(getSheetForTime(this.manifest, time));
@@ -315,7 +391,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
             }
         }
 
-        if (this.sheets.has(sheet) || this.pendingSheets.has(sheet)) {
+        if (this.sheets.has(sheet) || this.pendingSheets.has(sheet) || this.isSheetUnavailable(sheet)) {
             return;
         }
 
@@ -381,7 +457,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
             URL.revokeObjectURL(url);
         }
         if (!this.isDestroyed) {
-            this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { reason, sheet: sheetNumber });
+            this.reportSheetFailure(sheetNumber, { reason });
         }
         return undefined;
     }
@@ -396,10 +472,10 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
     }
 
     /**
-     * @return the blob URL of a downloaded sheet, or undefined if the download failed
+     * @return the blob URL of a downloaded sheet, or undefined if the download failed or the sheet is unavailable
      */
     fetchSheet(sheetNumber: number, { isPreload = false }: { isPreload?: boolean } = {}): Promise<string | undefined> {
-        if (this.isDestroyed) {
+        if (this.isDestroyed || this.isSheetUnavailable(sheetNumber)) {
             return Promise.resolve(undefined);
         }
 
@@ -435,7 +511,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
             })
             .catch(() => {
                 if (!this.isDestroyed) {
-                    this.onMetric?.(FILMSTRIP_V2_METRIC.sheetFailed, { preload: isPreload, sheet: sheetNumber });
+                    this.reportSheetFailure(sheetNumber, { preload: isPreload });
                 }
                 return undefined;
             })
@@ -491,7 +567,7 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
             this.preloadQueue.length
         ) {
             const sheet = this.preloadQueue.shift() as number;
-            if (!this.blobUrls.has(sheet) && !this.activePreloads.has(sheet)) {
+            if (!this.blobUrls.has(sheet) && !this.activePreloads.has(sheet) && !this.isSheetUnavailable(sheet)) {
                 this.activePreloads.add(sheet);
                 this.fetchSheet(sheet, { isPreload: true }).then(() => {
                     this.activePreloads.delete(sheet);
@@ -535,9 +611,9 @@ export default class FilmstripV2Loader implements FilmstripSheetSource {
         this.preloadQueue.sort((a, b) => Math.abs(a - sheet) - Math.abs(b - sheet) || a - b);
     }
 
-    setUnavailable(reason: FilmstripV2UnavailableReason): undefined {
+    setUnavailable(reason: FilmstripV2UnavailableReason, data: Record<string, unknown> = {}): undefined {
         this.unavailableReason = reason;
-        this.onMetric?.(FILMSTRIP_V2_METRIC.unavailable, { reason });
+        this.onMetric?.(FILMSTRIP_V2_METRIC.unavailable, { ...data, reason });
         return undefined;
     }
 

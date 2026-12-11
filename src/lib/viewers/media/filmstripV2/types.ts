@@ -26,5 +26,7 @@ export type FilmstripV2Tile = {
 /** What the hover card and the seek overlay read tiles from */
 export type FilmstripSheetSource = {
     getTile: (time: number) => FilmstripV2Tile | undefined;
+    /** Whether the time will have no tile, so there's nothing to wait for */
+    isSheetUnavailableAt: (time: number) => boolean;
     requestSheetAt: (time: number, options?: { immediate?: boolean }) => void;
 };
