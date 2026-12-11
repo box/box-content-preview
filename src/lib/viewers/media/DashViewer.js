@@ -1689,7 +1689,7 @@ class DashViewer extends VideoBaseViewer {
 
         const annotationsEnabled = !!this.annotator && this.videoAnnotationsEnabled;
         // Videos without a frame rate open in Standard and leave the saved format for the next video
-        const isTimeFormatRemembered = this.isAdvancedVideoPlayer && this.getFps() !== undefined;
+        const isTimeFormatRemembered = this.getFps() !== undefined;
         const sharedProps = {
             annotationColor: this.annotationModule.getColor(),
             annotationMode: this.annotationControlsFSM.getMode(),

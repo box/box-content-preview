@@ -112,7 +112,6 @@ export const X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2 = '[dash,mp4][filmstrip_v2]';
 export const X_REP_HINT_VIDEO_MP4 = '[mp4]';
 export const X_REP_HINT_WAVEFORM = '[waveform]';
 
-export const ADVANCED_VIDEO_PLAYER = 'advancedVideoPlayer.enabled';
 export const AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES = 'aiTranscriptionForVideoSubtitles';
 export const AUDIO_PLAYER_V2 = 'audioPlayerV2.enabled';
 export const AUDIO_PLAYER_V2_RESIN_FEATURE = 'audioPlayerV2';

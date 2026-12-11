@@ -180,36 +180,6 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             });
         });
 
-        test.each`
-            flags                                                       | expected
-            ${['videoPlayerV2.enabled', 'advancedVideoPlayer.enabled']} | ${true}
-            ${['videoPlayerV2.enabled']}                                | ${false}
-            ${['advancedVideoPlayer.enabled']}                          | ${false}
-        `('should set isAdvancedVideoPlayer to $expected when $flags are on', ({ flags, expected }) => {
-            const { lowerLights } = VideoBaseViewer.prototype;
-
-            Object.defineProperty(VideoBaseViewer.prototype, 'lowerLights', {
-                value: jest.fn(),
-            });
-            Object.defineProperty(BaseViewer.prototype, 'setup', { value: jest.fn() });
-            videoBase = new VideoBaseViewer({
-                file: {
-                    id: 1,
-                },
-                container: containerEl,
-            });
-            videoBase.useReactControls = jest.fn().mockReturnValue(false);
-            jest.spyOn(videoBase, 'featureEnabled').mockImplementation(flag => flags.includes(flag));
-            videoBase.containerEl = containerEl;
-            videoBase.setup();
-
-            expect(videoBase.isAdvancedVideoPlayer).toBe(expected);
-
-            Object.defineProperty(VideoBaseViewer.prototype, 'lowerLights', {
-                value: lowerLights,
-            });
-        });
-
         test('should not add V2 classes when videoPlayerV2 feature is disabled', () => {
             const { lowerLights } = VideoBaseViewer.prototype;
 

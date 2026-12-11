@@ -2629,9 +2629,8 @@ describe('lib/viewers/media/DashViewer', () => {
             });
         });
 
-        test('should pass the remembered time format in Advanced Player', () => {
+        test('should pass the remembered time format', () => {
             dash.isVideoPlayerV2 = true;
-            dash.isAdvancedVideoPlayer = true;
             jest.spyOn(dash, 'getFps').mockReturnValue(24);
             jest.spyOn(dash, 'getTimeFormat').mockReturnValue('timecode');
             dash.renderUI();
@@ -2644,18 +2643,8 @@ describe('lib/viewers/media/DashViewer', () => {
 
         test('should not remember the time format for a video without a frame rate', () => {
             dash.isVideoPlayerV2 = true;
-            dash.isAdvancedVideoPlayer = true;
             jest.spyOn(dash, 'getFps').mockReturnValue(undefined);
             jest.spyOn(dash, 'getTimeFormat').mockReturnValue('frames');
-            dash.renderUI();
-
-            expect(getProps(dash).onTimeFormatChange).toBeUndefined();
-            expect(getProps(dash).timeFormat).toBeUndefined();
-        });
-
-        test('should not remember the time format without Advanced Player', () => {
-            dash.isVideoPlayerV2 = true;
-            dash.isAdvancedVideoPlayer = false;
             dash.renderUI();
 
             expect(getProps(dash).onTimeFormatChange).toBeUndefined();
