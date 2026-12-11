@@ -223,6 +223,40 @@ describe('VideoControlsV2', () => {
         });
     });
 
+    describe('fullscreen', () => {
+        test('should render the fullscreen button last in the right group of the bar in Advanced Player', () => {
+            render(<VideoControlsV2 {...defaultProps} isAdvancedVideoPlayer />);
+
+            const rightGroup = document.querySelector('.bp-VideoControlsV2-group--right');
+            expect(rightGroup?.lastElementChild).toBe(screen.getByTitle('Enter fullscreen'));
+            expect(document.querySelector('.bp-VideoFullscreenButton')).not.toBeInTheDocument();
+        });
+
+        test('should render the Blueprint fullscreen button last in the right group of the bar in Advanced Player', () => {
+            render(<VideoControlsV2 {...defaultProps} isAdvancedVideoPlayer isBlueprintEnabled />, {
+                wrapper: BlueprintProviders,
+            });
+
+            const rightGroup = document.querySelector('.bp-VideoControlsV2-group--right');
+            expect(rightGroup?.lastElementChild).toBe(screen.getByRole('button', { name: 'Enter fullscreen' }));
+        });
+
+        test('should separate the fullscreen button from the annotation controls in Advanced Player', () => {
+            render(<VideoControlsV2 {...defaultProps} hasRegion isAdvancedVideoPlayer videoAnnotationsEnabled />);
+
+            const fullscreenButton = screen.getByTitle('Enter fullscreen');
+            expect(fullscreenButton.previousElementSibling).toHaveClass('bp-VideoControlsV2-divider');
+        });
+
+        test('should keep the fullscreen button over the video without Advanced Player', () => {
+            render(<VideoControlsV2 {...defaultProps} />);
+
+            const rightGroup = document.querySelector('.bp-VideoControlsV2-group--right');
+            expect(rightGroup).not.toContainElement(screen.getByTitle('Enter fullscreen'));
+            expect(screen.getByTitle('Enter fullscreen')).toHaveClass('bp-VideoFullscreenButton');
+        });
+    });
+
     describe('volume controls', () => {
         test('should render volume and respond to mute click', async () => {
             const user = userEvent.setup();
