@@ -233,6 +233,7 @@ describe('FilmstripV2', () => {
         };
         const getSheets = (sheetTile?: typeof tile): FilmstripSheetSource => ({
             getTile: jest.fn(() => sheetTile),
+            isSheetUnavailableAt: jest.fn(() => false),
             requestSheetAt: jest.fn(),
         });
 
@@ -289,6 +290,21 @@ describe('FilmstripV2', () => {
             expect(sheets.requestSheetAt).toHaveBeenCalledTimes(2);
             expect(sheets.requestSheetAt).toHaveBeenLastCalledWith(83);
             expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
+        });
+
+        test('should show no thumbnail and no loading state for a sheet the loader gave up on', () => {
+            const sheets = getSheets();
+            (sheets.isSheetUnavailableAt as jest.Mock).mockImplementation(time => time >= 64);
+            const { rerender } = render(<FilmstripV2 aspectRatio={1} isShown sheets={sheets} time={10} />);
+            expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
+
+            rerender(<FilmstripV2 aspectRatio={1} isShown sheets={sheets} time={83} />);
+
+            expect(sheets.isSheetUnavailableAt).toHaveBeenLastCalledWith(83);
+            expect(screen.getByTestId('bp-FilmstripV2-frame')).toHaveStyle({ width: '135px' });
+            expect(screen.queryByTestId('bp-FilmstripV2-frameImage')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('bp-FilmstripV2-crawler')).not.toBeInTheDocument();
+            expect(screen.getByTestId('bp-FilmstripV2-time')).toHaveTextContent('1:23');
         });
     });
 });
