@@ -1166,6 +1166,8 @@ class DashViewer extends VideoBaseViewer {
                 this.updateFilmstripV2Preload();
                 this.renderUI();
             },
+            // Replaces the hover card's loading state for that sheet
+            onSheetUnavailable: () => this.renderUI(),
             preloadConcurrency,
             preloadMaxSheets,
             repReady: this.filmstripStatus.getPromise(),
@@ -1221,8 +1223,8 @@ class DashViewer extends VideoBaseViewer {
     }
 
     /**
-     * Runs the preload only while the sheet at the playhead is downloaded and the video is buffered well ahead,
-     * so it pauses during startup, seeks and rebuffering, and when the connection becomes constrained.
+     * Runs the preload only while the sheet at the playhead is downloaded, or unavailable, and the video is buffered
+     * well ahead, so it pauses during startup, seeks and rebuffering, and when the connection becomes constrained.
      *
      * @private
      * @return {void}
@@ -1242,7 +1244,7 @@ class DashViewer extends VideoBaseViewer {
         const isHealthy =
             !seeking &&
             !isConstrainedConnection() &&
-            loader.hasSheetAt(currentTime) &&
+            (loader.hasSheetAt(currentTime) || loader.isSheetUnavailableAt(currentTime)) &&
             getBufferedAhead(buffered, currentTime, duration) >= FILMSTRIP_V2_PRELOAD_BUFFER_S;
 
         if (isHealthy) {

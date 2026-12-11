@@ -1,3 +1,4 @@
+import { setImmediate as flushImmediate } from 'timers';
 import FilmstripV2Loader, { Options } from '../FilmstripV2Loader';
 import { FILMSTRIP_V2_METRIC } from '../constants';
 import type { FilmstripV2Manifest } from '../types';
@@ -77,7 +78,10 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
 
             await expect(loader.load()).resolves.toBeUndefined();
             expect(loader.unavailableReason).toBe('invalid_manifest');
-            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.unavailable, { reason: 'invalid_manifest' });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.unavailable, {
+                attempts: 1,
+                reason: 'invalid_manifest',
+            });
         });
 
         test.each`
@@ -85,10 +89,129 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             ${'a rejected fetch'}  | ${() => Promise.reject(new Error('404'))}
             ${'an empty response'} | ${() => Promise.resolve(undefined)}
         `('should report $name as a failed load', async ({ fetchJson }) => {
-            const { loader } = createLoader({ fetchJson });
+            const { loader } = createLoader({ fetchJson, manifestRetryDelaysMs: [0, 0] });
 
             await expect(loader.load()).resolves.toBeUndefined();
             expect(loader.unavailableReason).toBe('load_failed');
+        });
+
+        describe('retries', () => {
+            const httpError = (status: number) => Object.assign(new Error(`${status}`), { response: { status } });
+
+            // Node's setImmediate, which the fake timers leave alone
+            const settle = () =>
+                new Promise(resolve => {
+                    flushImmediate(resolve);
+                });
+            // Lets each attempt settle, then runs out the delay before the next one
+            const runRetries = (delaysMs: number[]) =>
+                delaysMs.reduce(
+                    (previous, delayMs) =>
+                        previous.then(() => {
+                            jest.advanceTimersByTime(delayMs);
+                            return settle();
+                        }),
+                    settle(),
+                );
+
+            beforeEach(() => {
+                jest.useFakeTimers();
+            });
+
+            test.each`
+                failures | attempts
+                ${1}     | ${2}
+                ${2}     | ${3}
+            `(
+                'should load the manifest on attempt $attempts after 1 and then 3 seconds',
+                async ({ attempts, failures }) => {
+                    const onMetric = jest.fn();
+                    const fetchJson = jest.fn((): Promise<unknown> => Promise.resolve(MANIFEST));
+                    for (let i = 0; i < failures; i += 1) {
+                        fetchJson.mockReturnValueOnce(Promise.resolve(undefined));
+                    }
+                    const { loader } = createLoader({ fetchJson, onMetric });
+
+                    const promise = loader.load();
+                    await settle();
+                    expect(fetchJson).toHaveBeenCalledTimes(1);
+                    jest.advanceTimersByTime(999);
+                    await settle();
+                    expect(fetchJson).toHaveBeenCalledTimes(1);
+                    await runRetries([1, 3000].slice(0, failures));
+
+                    await expect(promise).resolves.toEqual(MANIFEST);
+                    expect(fetchJson).toHaveBeenCalledTimes(attempts);
+                    expect(onMetric).toHaveBeenCalledWith(
+                        FILMSTRIP_V2_METRIC.manifestLoaded,
+                        expect.objectContaining({ attempts }),
+                    );
+                },
+            );
+
+            test.each`
+                name                     | error
+                ${'no response'}         | ${undefined}
+                ${'a 500'}               | ${httpError(500)}
+                ${'a 503'}               | ${httpError(503)}
+                ${'a 429'}               | ${httpError(429)}
+                ${'an error, no status'} | ${new Error('network')}
+            `('should give up after 3 attempts with $name', async ({ error }) => {
+                const onMetric = jest.fn();
+                const fetchJson = jest.fn(() => (error ? Promise.reject(error) : Promise.resolve(undefined)));
+                const { loader } = createLoader({ fetchJson, onMetric });
+
+                const promise = loader.load();
+                await runRetries([1000, 3000]);
+
+                await expect(promise).resolves.toBeUndefined();
+                expect(fetchJson).toHaveBeenCalledTimes(3);
+                expect(loader.unavailableReason).toBe('load_failed');
+                expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.unavailable, {
+                    attempts: 3,
+                    reason: 'load_failed',
+                });
+            });
+
+            test.each([403, 404])('should not retry a %i', async status => {
+                const onMetric = jest.fn();
+                const fetchJson = jest.fn(() => Promise.reject(httpError(status)));
+                const { loader } = createLoader({ fetchJson, onMetric });
+
+                await expect(loader.load()).resolves.toBeUndefined();
+
+                expect(fetchJson).toHaveBeenCalledTimes(1);
+                expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.unavailable, {
+                    attempts: 1,
+                    reason: 'load_failed',
+                });
+            });
+
+            test('should not retry an invalid manifest', async () => {
+                const fetchJson = jest.fn(() => Promise.resolve({ version: 2 }));
+                const { loader } = createLoader({ fetchJson });
+
+                await expect(loader.load()).resolves.toBeUndefined();
+
+                expect(fetchJson).toHaveBeenCalledTimes(1);
+                expect(loader.unavailableReason).toBe('invalid_manifest');
+            });
+
+            test('should stop retrying without reporting when destroyed during a retry delay', async () => {
+                const onMetric = jest.fn();
+                const fetchJson = jest.fn(() => Promise.resolve(undefined));
+                const { loader } = createLoader({ fetchJson, onMetric });
+
+                const promise = loader.load();
+                await settle();
+                loader.destroy();
+
+                await expect(promise).resolves.toBeUndefined();
+                await runRetries([1000, 3000]);
+                expect(fetchJson).toHaveBeenCalledTimes(1);
+                expect(onMetric).not.toHaveBeenCalled();
+                expect(jest.getTimerCount()).toBe(0);
+            });
         });
 
         test('should share one manifest request between concurrent calls', async () => {
@@ -332,12 +455,97 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
 
             loader.requestSheetAt(0, { immediate: true });
             await flush();
-            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { preload: false, sheet: 1 });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, {
+                preload: false,
+                gave_up: false,
+                sheet: 1,
+            });
 
             loader.requestSheetAt(0, { immediate: true });
             await flush();
             expect(loader.getTile(0)).toBeDefined();
+            expect(loader.isSheetUnavailableAt(0)).toBe(false);
             expect(fetchBlobUrl.mock.calls[0][0]).toBe(fetchBlobUrl.mock.calls[1][0]);
+        });
+
+        describe('after 3 failures', () => {
+            const failSheet1 = jest.fn((url: string) =>
+                url.endsWith('/1.webp') ? Promise.reject(new Error('500')) : Promise.resolve(`blob:${url}`),
+            );
+
+            const failThreeTimes = async (loader: FilmstripV2Loader) => {
+                await loader.load();
+                for (let i = 0; i < 3; i += 1) {
+                    loader.requestSheetAt(0, { immediate: true });
+                    await flush(); // eslint-disable-line no-await-in-loop
+                }
+            };
+
+            beforeEach(() => {
+                failSheet1.mockClear();
+            });
+
+            test('should report giving up on the sheet once and mark it unavailable', async () => {
+                const onMetric = jest.fn();
+                const onSheetUnavailable = jest.fn();
+                const { loader } = createLoader({ fetchBlobUrl: failSheet1, onMetric, onSheetUnavailable });
+
+                await failThreeTimes(loader);
+
+                const failures = onMetric.mock.calls.filter(([event]) => event === FILMSTRIP_V2_METRIC.sheetFailed);
+                expect(failures.map(([, data]) => data.gave_up)).toEqual([false, false, true]);
+                expect(onSheetUnavailable).toHaveBeenCalledTimes(1);
+                expect(onSheetUnavailable).toHaveBeenCalledWith(1);
+                expect(loader.isSheetUnavailableAt(0)).toBe(true);
+                expect(loader.isSheetUnavailableAt(70)).toBe(false);
+            });
+
+            test('should not download the sheet again for a seek or a hover', async () => {
+                const { loader } = createLoader({ debounceMs: 0, fetchBlobUrl: failSheet1 });
+                await failThreeTimes(loader);
+
+                loader.requestSheetAt(10, { immediate: true });
+                loader.requestSheetAt(20);
+                await wait(10);
+
+                expect(failSheet1).toHaveBeenCalledTimes(3);
+                expect(loader.getTile(10)).toBeUndefined();
+            });
+
+            test('should skip the sheet in the preload', async () => {
+                const onMetric = jest.fn();
+                const { loader } = createLoader({ fetchBlobUrl: failSheet1, onMetric });
+                await failThreeTimes(loader);
+
+                loader.startPreload(0);
+                await flush();
+
+                expect(failSheet1.mock.calls.slice(3).map(([url]) => url)).toEqual([
+                    'https://dl.box.com/filmstrip_v2/2.webp',
+                    'https://dl.box.com/filmstrip_v2/3.webp',
+                ]);
+                expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.preloadDone, expect.any(Object));
+            });
+
+            test('should count decode failures with download failures', async () => {
+                const onSheetUnavailable = jest.fn();
+                const fetchBlobUrl = jest
+                    .fn()
+                    .mockRejectedValueOnce(new Error('500'))
+                    .mockResolvedValue('blob:https://dl.box.com/filmstrip_v2/1.webp');
+                const { loader } = createLoader({
+                    fetchBlobUrl,
+                    loadImage: jest.fn(() => Promise.reject(new Error('decode'))),
+                    onSheetUnavailable,
+                });
+
+                await failThreeTimes(loader);
+                loader.requestSheetAt(0, { immediate: true });
+                await flush();
+
+                expect(fetchBlobUrl).toHaveBeenCalledTimes(3);
+                expect(onSheetUnavailable).toHaveBeenCalledWith(1);
+            });
         });
 
         test('should drop the download of a sheet that fails to decode so it downloads again', async () => {
@@ -352,7 +560,11 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             await flush();
 
             expect(revokeObjectURL).toHaveBeenCalledWith('blob:https://dl.box.com/filmstrip_v2/1.webp');
-            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { reason: 'decode', sheet: 1 });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, {
+                reason: 'decode',
+                gave_up: false,
+                sheet: 1,
+            });
             expect(loader.getTile(0)).toBeUndefined();
             expect(loader.hasSheetAt(0)).toBe(false);
 
@@ -377,7 +589,11 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             loader.requestSheetAt(20, { immediate: true });
             await flush();
 
-            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { reason: 'size', sheet: 1 });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, {
+                reason: 'size',
+                gave_up: false,
+                sheet: 1,
+            });
             expect(onSheetReady).not.toHaveBeenCalled();
             expect(loader.hasSheetAt(20)).toBe(false);
 
@@ -674,7 +890,11 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             await preloadDone;
 
             expect(loader.isPreloadDone).toBe(true);
-            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { preload: true, sheet: 2 });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, {
+                preload: true,
+                gave_up: false,
+                sheet: 2,
+            });
             expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.preloadDone, {
                 duration_ms: expect.any(Number),
                 sheets: 2,
@@ -700,7 +920,11 @@ describe('lib/viewers/media/filmstripV2/FilmstripV2Loader', () => {
             loader.startPreload(0);
             await preloadDone;
 
-            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, { preload: true, sheet: 1 });
+            expect(onMetric).toHaveBeenCalledWith(FILMSTRIP_V2_METRIC.sheetFailed, {
+                preload: true,
+                gave_up: false,
+                sheet: 1,
+            });
             expect(fetchBlobUrl.mock.calls.map(([url]) => url)).toEqual([
                 'https://dl.box.com/filmstrip_v2/2.webp',
                 'https://dl.box.com/filmstrip_v2/3.webp',
