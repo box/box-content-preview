@@ -1216,7 +1216,8 @@ describe('lib/viewers/media/DashViewer', () => {
         const unavailableSetups = {
             conversion_error: () => stubs.status.getPromise.mockReturnValue(Promise.reject(new Error('error'))),
             invalid_manifest: () => stubs.apiGet.mockResolvedValue({ ...manifest, version: 1 }),
-            load_failed: () => stubs.apiGet.mockRejectedValue(new Error('404')),
+            load_failed: () =>
+                stubs.apiGet.mockRejectedValue(Object.assign(new Error('Not Found'), { response: { status: 404 } })),
             missing: () => {
                 dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
             },
@@ -1233,7 +1234,7 @@ describe('lib/viewers/media/DashViewer', () => {
                 await flushPromises();
                 dash.renderUI();
 
-                expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_unavailable', { reason });
+                expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_unavailable', expect.objectContaining({ reason }));
                 expect(dash.getRepStatus).not.toBeCalledWith(legacyFilmstrip);
                 expect(stubs.fetchBlobUrl).not.toBeCalled();
                 expect(dash.controls.render.mock.calls[0][0].props).toMatchObject({
@@ -1265,6 +1266,22 @@ describe('lib/viewers/media/DashViewer', () => {
             await flushPromises();
 
             expect(dash.filmstripV2Loader.sheets.has(1)).toBe(true);
+            expect(stubs.renderUI).toBeCalledTimes(2);
+        });
+
+        test('should render again when a sheet fails too often to be requested again', async () => {
+            stubs.fetchBlobUrl.mockRejectedValue(new Error('500'));
+
+            dash.loadFilmStrip();
+            await flushPromises();
+            dash.filmstripV2Loader.requestSheetAt(0, { immediate: true });
+            await flushPromises();
+            expect(stubs.renderUI).toBeCalledTimes(1);
+
+            dash.filmstripV2Loader.requestSheetAt(0, { immediate: true });
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader.isSheetUnavailableAt(0)).toBe(true);
             expect(stubs.renderUI).toBeCalledTimes(2);
         });
 
@@ -1419,6 +1436,22 @@ describe('lib/viewers/media/DashViewer', () => {
 
                 expect(pausePreload).toBeCalledTimes(1);
                 expect(startPreload).not.toBeCalled();
+            });
+
+            test('should preload the other sheets when the sheet at the playhead failed too often', async () => {
+                stubs.fetchBlobUrl.mockImplementation(url =>
+                    url === sheet2Url ? new Promise(() => {}) : Promise.reject(new Error('500')),
+                );
+                await load();
+                dash.filmstripV2Loader.requestSheetAt(0, { immediate: true });
+                await flushPromises();
+                dash.filmstripV2Loader.requestSheetAt(0, { immediate: true });
+                await flushPromises();
+                expect(dash.filmstripV2Loader.isSheetUnavailableAt(0)).toBe(true);
+
+                dash.mediaEl.dispatchEvent(new Event('timeupdate'));
+
+                expect(stubs.fetchBlobUrl).toBeCalledWith(sheet2Url, { signal: expect.any(AbortSignal) });
             });
 
             test('should pause the preload when the connection turns constrained during playback', async () => {
