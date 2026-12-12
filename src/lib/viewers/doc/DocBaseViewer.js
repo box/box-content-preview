@@ -2153,7 +2153,8 @@ class DocBaseViewer extends BaseViewer {
             // Blocks typing into fields pdf.js has attached but not yet locked
             this.docEl.addEventListener('beforeinput', preventFormFieldDefault);
             this.docEl.addEventListener('wheel', this.handleFormFieldWheel, { passive: false });
-            // Stops reset-form clicks in the capture phase, before pdf.js's onclick on the button runs
+            // Stops reset-form clicks, and every link click on a page not yet checked for them, in the capture phase
+            // before pdf.js's onclick on the link runs
             this.docEl.addEventListener('click', blockResetFormClick, true);
 
             if (!checkPermission(this.options.file, PERMISSION_DOWNLOAD)) {
@@ -2303,7 +2304,8 @@ class DocBaseViewer extends BaseViewer {
     }
 
     /**
-     * Locks the page's form fields, marks its reset-form buttons, and draws the fields' PDF border colors.
+     * Locks the page's form fields, marks its reset-form buttons, releases its other links, and draws the fields'
+     * PDF border colors.
      *
      * @private
      * @param {Object} event - event whose source is the pdf.js page view
@@ -2317,19 +2319,22 @@ class DocBaseViewer extends BaseViewer {
 
         pageEl.querySelectorAll(FORM_FIELD_SELECTOR).forEach(lockFormField);
 
-        // Skips reset-form marking and borders when reading field objects fails; pdf.js shares this cached promise,
+        // Treats a failure to read field objects as a document without a form; pdf.js shares this cached promise,
         // so it built no annotation layer and has already logged the error
         const fieldObjects = await this.pdfViewer?.pdfDocument?.getFieldObjects().catch(() => null);
 
+        let annotations = null;
         // pdf.js binds reset-form actions only for documents with field objects
         if (fieldObjects && hasLinkAnnotations(pageEl)) {
-            const annotations = await source.pdfPage?.getAnnotations().catch(err => {
+            try {
+                annotations = await source.pdfPage?.getAnnotations();
+            } catch (err) {
                 if (!this.isDestroyed()) {
                     console.warn('Could not read page annotations, leaving reset-form buttons enabled', err); // eslint-disable-line no-console
                 }
-            });
-            markResetFormButtons(pageEl, annotations);
+            }
         }
+        markResetFormButtons(pageEl, annotations);
 
         if (!error) {
             applyFieldBorders(pageEl, fieldObjects);

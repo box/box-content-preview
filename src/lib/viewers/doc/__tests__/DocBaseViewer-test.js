@@ -5260,6 +5260,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 const getLinkContainer = () => annotationLayerEl.querySelector('.linkAnnotation');
                 const getNotesContainer = () => annotationLayerEl.querySelector('[data-annotation-id="12R"]');
+                const isLayerChecked = () => annotationLayerEl.hasAttribute('data-bp-reset-form-checked');
 
                 beforeEach(() => {
                     annotationLayerEl.querySelector('section').dataset.annotationId = '12R';
@@ -5292,6 +5293,42 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     });
 
                     expect(getAnnotations).not.toHaveBeenCalled();
+                    expect(isLayerChecked()).toBe(true);
+                });
+
+                test('should hold the page links until its annotations load', async () => {
+                    let resolveAnnotations;
+                    const annotationsPromise = new Promise(resolve => {
+                        resolveAnnotations = resolve;
+                    });
+                    const getAnnotations = jest.fn(() => annotationsPromise);
+
+                    const rendered = docBase.annotationlayerrenderedHandler({
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+                    await new Promise(resolve => {
+                        setTimeout(resolve);
+                    });
+                    expect(getAnnotations).toHaveBeenCalled();
+                    expect(isLayerChecked()).toBe(false);
+
+                    resolveAnnotations(RESET_FORM_ANNOTATIONS);
+                    await rendered;
+                    expect(isLayerChecked()).toBe(true);
+                });
+
+                test('should release the page links when reading page annotations throws', async () => {
+                    jest.spyOn(console, 'warn').mockImplementation();
+                    const getAnnotations = jest.fn(() => {
+                        throw new Error('page replaced');
+                    });
+
+                    await docBase.annotationlayerrenderedHandler({
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+
+                    expect(getLinkContainer().hasAttribute('data-bp-reset-form')).toBe(false);
+                    expect(isLayerChecked()).toBe(true);
                 });
 
                 test('should warn and still draw borders when page annotations cannot be read', async () => {
@@ -5304,6 +5341,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                     expect(warn).toHaveBeenCalledWith(expect.stringContaining('page annotations'), expect.any(Error));
                     expect(getLinkContainer().hasAttribute('data-bp-reset-form')).toBe(false);
+                    expect(isLayerChecked()).toBe(true);
                     expect(getNotesContainer().style.borderStyle).toBe('solid');
                 });
 
@@ -5320,25 +5358,29 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 });
 
                 test('should lock fields and resolve when pdf.js could not read field objects', async () => {
+                    const getAnnotations = jest.fn();
                     docBase.pdfViewer.pdfDocument.getFieldObjects.mockRejectedValue(new Error('no field objects'));
 
                     await expect(
                         docBase.annotationlayerrenderedHandler({
                             error: new Error('no field objects'),
-                            source: { div: pageEl, pdfPage: { getAnnotations: jest.fn() } },
+                            source: { div: pageEl, pdfPage: { getAnnotations } },
                         }),
                     ).resolves.toBeUndefined();
                     expect(getField('textarea').readOnly).toBe(true);
+                    expect(getAnnotations).not.toHaveBeenCalled();
+                    expect(isLayerChecked()).toBe(true);
                 });
             });
 
-            test('should skip reading page annotations when the page has no links', async () => {
+            test('should skip reading page annotations but mark the layer checked when the page has no links', async () => {
                 const getAnnotations = jest.fn();
                 docBase.pdfViewer = { pdfDocument: { getFieldObjects: jest.fn().mockResolvedValue(new Map()) } };
 
                 await docBase.annotationlayerrenderedHandler({ source: { div: pageEl, pdfPage: { getAnnotations } } });
 
                 expect(getAnnotations).not.toHaveBeenCalled();
+                expect(annotationLayerEl.hasAttribute('data-bp-reset-form-checked')).toBe(true);
             });
 
             test('should resolve without reading field objects when the event has no page element', async () => {

@@ -234,10 +234,19 @@ describe('formFields', () => {
             expect(isMarked('field')).toBe(false);
         });
 
-        test('should do nothing without annotations', () => {
+        test('should mark no buttons without annotations', () => {
             markResetFormButtons(layerEl, null);
 
             expect(isMarked('reset')).toBe(false);
+        });
+
+        test.each([
+            ['with annotations', [{ id: 'reset', resetForm: { fields: [], refs: [], include: false } }]],
+            ['without annotations', null],
+        ])('should mark the annotation layer checked %s', (_, annotations) => {
+            markResetFormButtons(layerEl, annotations);
+
+            expect(layerEl.querySelector('.annotationLayer')?.hasAttribute('data-bp-reset-form-checked')).toBe(true);
         });
     });
 
@@ -265,6 +274,8 @@ describe('formFields', () => {
 
         beforeEach(() => {
             layerEl = document.createElement('div');
+            layerEl.className = 'annotationLayer';
+            layerEl.setAttribute('data-bp-reset-form-checked', '');
             layerEl.innerHTML = `
                 <section class="linkAnnotation" data-annotation-id="reset" data-bp-reset-form><a></a></section>
                 <section class="linkAnnotation" data-annotation-id="page"><a></a></section>
@@ -290,6 +301,15 @@ describe('formFields', () => {
 
             expect(event.defaultPrevented).toBe(false);
             expect(event.stopPropagation).not.toHaveBeenCalled();
+        });
+
+        test('should cancel and stop clicks on any link before its annotation layer is checked', () => {
+            layerEl.removeAttribute('data-bp-reset-form-checked');
+
+            const event = dispatchClick(layerEl.querySelector('[data-annotation-id="page"] a') as Element);
+
+            expect(event.defaultPrevented).toBe(true);
+            expect(event.stopPropagation).toHaveBeenCalled();
         });
     });
 
