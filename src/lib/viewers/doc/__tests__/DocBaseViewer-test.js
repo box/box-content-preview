@@ -4909,6 +4909,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 expect(stubs.addEventListener).toHaveBeenCalledWith('wheel', docBase.handleFormFieldWheel, {
                     passive: false,
                 });
+                expect(stubs.addEventListener).toHaveBeenCalledWith('click', expect.any(Function), true);
             });
 
             test('should not add the form field listeners when read-only form fields are disabled', () => {
@@ -4916,6 +4917,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 docBase.bindDOMListeners();
 
                 expect(stubs.addEventListener).not.toHaveBeenCalledWith('beforeinput', expect.any(Function));
+                expect(stubs.addEventListener).not.toHaveBeenCalledWith('click', expect.any(Function), true);
                 expect(stubs.addEventListener).not.toHaveBeenCalledWith(
                     'wheel',
                     docBase.handleFormFieldWheel,
@@ -5013,6 +5015,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 expect(stubs.removeEventListener).toBeCalledWith('keydown', docBase.handleDocElKeydown);
                 expect(stubs.removeEventListener).toBeCalledWith('scroll', docBase.throttledScrollHandler);
                 expect(stubs.removeEventListener).toHaveBeenCalledWith('wheel', docBase.handleFormFieldWheel);
+                expect(stubs.removeEventListener).toHaveBeenCalledWith('click', expect.any(Function), true);
                 ['beforeinput', 'copy', 'cut', 'dragstart'].forEach(eventName => {
                     expect(stubs.removeEventListener).toHaveBeenCalledWith(eventName, expect.any(Function));
                 });
@@ -5239,19 +5242,6 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 expect(annotationLayerEl.querySelector('section').style.borderColor).toBe('rgb(0, 0, 0)');
             });
 
-            test('should lock fields without reading field objects when pdf.js reports a render error', async () => {
-                const getFieldObjects = jest.fn();
-                docBase.pdfViewer = { pdfDocument: { getFieldObjects } };
-
-                await docBase.annotationlayerrenderedHandler({
-                    error: new Error('render failed'),
-                    source: { div: pageEl },
-                });
-
-                expect(getField('textarea').readOnly).toBe(true);
-                expect(getFieldObjects).not.toHaveBeenCalled();
-            });
-
             test('should resolve without borders when pdf.js cannot read field objects', async () => {
                 annotationLayerEl.querySelector('section').dataset.annotationId = '12R';
                 docBase.pdfViewer = {
@@ -5260,6 +5250,137 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 await expect(renderLayer()).resolves.toBeUndefined();
                 expect(annotationLayerEl.querySelector('section').style.borderStyle).toBe('');
+            });
+
+            describe('with a link on the page', () => {
+                const RESET_FORM_ANNOTATIONS = [{ id: '7R', resetForm: { fields: [], refs: [], include: false } }];
+                const fieldObjects = new Map([
+                    ['notes', [{ id: '12R', strokeColor: new Uint8ClampedArray([0, 0, 0]) }]],
+                ]);
+
+                const getLinkContainer = () => annotationLayerEl.querySelector('.linkAnnotation');
+                const getNotesContainer = () => annotationLayerEl.querySelector('[data-annotation-id="12R"]');
+                const isLayerChecked = () => annotationLayerEl.hasAttribute('data-bp-reset-form-checked');
+
+                beforeEach(() => {
+                    annotationLayerEl.querySelector('section').dataset.annotationId = '12R';
+                    annotationLayerEl.insertAdjacentHTML(
+                        'beforeend',
+                        '<section class="linkAnnotation" data-annotation-id="7R"><a></a></section>',
+                    );
+                    docBase.pdfViewer = { pdfDocument: { getFieldObjects: jest.fn().mockResolvedValue(fieldObjects) } };
+                });
+
+                test('should mark reset-form buttons but skip borders when pdf.js reports a render error', async () => {
+                    const getAnnotations = jest.fn().mockResolvedValue(RESET_FORM_ANNOTATIONS);
+
+                    await docBase.annotationlayerrenderedHandler({
+                        error: new Error('render failed'),
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+
+                    expect(getField('textarea').readOnly).toBe(true);
+                    expect(getLinkContainer().hasAttribute('data-bp-reset-form')).toBe(true);
+                    expect(getNotesContainer().style.borderStyle).toBe('');
+                });
+
+                test('should skip reading page annotations for documents without form fields', async () => {
+                    const getAnnotations = jest.fn();
+                    docBase.pdfViewer.pdfDocument.getFieldObjects.mockResolvedValue(null);
+
+                    await docBase.annotationlayerrenderedHandler({
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+
+                    expect(getAnnotations).not.toHaveBeenCalled();
+                    expect(isLayerChecked()).toBe(true);
+                });
+
+                test('should hold the page links until its annotations load', async () => {
+                    let resolveAnnotations;
+                    const annotationsPromise = new Promise(resolve => {
+                        resolveAnnotations = resolve;
+                    });
+                    const getAnnotations = jest.fn(() => annotationsPromise);
+
+                    const rendered = docBase.annotationlayerrenderedHandler({
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+                    await new Promise(resolve => {
+                        setTimeout(resolve);
+                    });
+                    expect(getAnnotations).toHaveBeenCalled();
+                    expect(isLayerChecked()).toBe(false);
+
+                    resolveAnnotations(RESET_FORM_ANNOTATIONS);
+                    await rendered;
+                    expect(isLayerChecked()).toBe(true);
+                });
+
+                test('should release the page links when reading page annotations throws', async () => {
+                    jest.spyOn(console, 'warn').mockImplementation();
+                    const getAnnotations = jest.fn(() => {
+                        throw new Error('page replaced');
+                    });
+
+                    await docBase.annotationlayerrenderedHandler({
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+
+                    expect(getLinkContainer().hasAttribute('data-bp-reset-form')).toBe(false);
+                    expect(isLayerChecked()).toBe(true);
+                });
+
+                test('should warn and still draw borders when page annotations cannot be read', async () => {
+                    const warn = jest.spyOn(console, 'warn').mockImplementation();
+                    const getAnnotations = jest.fn().mockRejectedValue(new Error('worker destroyed'));
+
+                    await docBase.annotationlayerrenderedHandler({
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+
+                    expect(warn).toHaveBeenCalledWith(expect.stringContaining('page annotations'), expect.any(Error));
+                    expect(getLinkContainer().hasAttribute('data-bp-reset-form')).toBe(false);
+                    expect(isLayerChecked()).toBe(true);
+                    expect(getNotesContainer().style.borderStyle).toBe('solid');
+                });
+
+                test('should not warn when page annotations fail after the viewer is destroyed', async () => {
+                    const warn = jest.spyOn(console, 'warn').mockImplementation();
+                    jest.spyOn(docBase, 'isDestroyed').mockReturnValue(true);
+                    const getAnnotations = jest.fn().mockRejectedValue(new Error('worker destroyed'));
+
+                    await docBase.annotationlayerrenderedHandler({
+                        source: { div: pageEl, pdfPage: { getAnnotations } },
+                    });
+
+                    expect(warn).not.toHaveBeenCalled();
+                });
+
+                test('should lock fields and resolve when pdf.js could not read field objects', async () => {
+                    const getAnnotations = jest.fn();
+                    docBase.pdfViewer.pdfDocument.getFieldObjects.mockRejectedValue(new Error('no field objects'));
+
+                    await expect(
+                        docBase.annotationlayerrenderedHandler({
+                            error: new Error('no field objects'),
+                            source: { div: pageEl, pdfPage: { getAnnotations } },
+                        }),
+                    ).resolves.toBeUndefined();
+                    expect(getField('textarea').readOnly).toBe(true);
+                    expect(getAnnotations).not.toHaveBeenCalled();
+                    expect(isLayerChecked()).toBe(true);
+                });
+            });
+
+            test('should skip reading page annotations but mark the layer checked when the page has no links', async () => {
+                const getAnnotations = jest.fn();
+                docBase.pdfViewer = { pdfDocument: { getFieldObjects: jest.fn().mockResolvedValue(new Map()) } };
+
+                await docBase.annotationlayerrenderedHandler({ source: { div: pageEl, pdfPage: { getAnnotations } } });
+
+                expect(getAnnotations).not.toHaveBeenCalled();
+                expect(annotationLayerEl.hasAttribute('data-bp-reset-form-checked')).toBe(true);
             });
 
             test('should resolve without reading field objects when the event has no page element', async () => {
@@ -5334,6 +5455,61 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 expect(dispatchCancelableEvent(field, 'beforeinput').defaultPrevented).toBe(false);
                 expect(dispatchCancelableEvent(field, 'copy').defaultPrevented).toBe(false);
+            });
+
+            describe('reset-form buttons', () => {
+                let resetLink;
+                let pageLink;
+
+                const addLinkAnnotation = id => {
+                    const container = document.createElement('section');
+                    container.className = 'linkAnnotation';
+                    container.dataset.annotationId = id;
+                    const link = document.createElement('a');
+                    link.onclick = jest.fn();
+                    container.append(link);
+                    docBase.docEl.querySelector('.annotationLayer').append(container);
+                    return link;
+                };
+
+                beforeEach(async () => {
+                    resetLink = addLinkAnnotation('7R');
+                    pageLink = addLinkAnnotation('8R');
+                    docBase.pdfViewer = { pdfDocument: { getFieldObjects: jest.fn().mockResolvedValue(new Map()) } };
+                    await docBase.annotationlayerrenderedHandler({
+                        source: {
+                            div: docBase.docEl.querySelector('.page'),
+                            pdfPage: {
+                                getAnnotations: jest.fn().mockResolvedValue([
+                                    { id: '7R', resetForm: { fields: [], refs: [], include: false } },
+                                    { id: '8R', dest: 'page2' },
+                                ]),
+                            },
+                        },
+                    });
+                });
+
+                test('should stop clicks on reset-form buttons before pdf.js handles them', () => {
+                    docBase.bindDOMListeners();
+
+                    expect(dispatchCancelableEvent(resetLink, 'click').defaultPrevented).toBe(true);
+                    expect(resetLink.onclick).not.toHaveBeenCalled();
+                });
+
+                test('should let clicks on other links through', () => {
+                    docBase.bindDOMListeners();
+                    dispatchCancelableEvent(pageLink, 'click');
+
+                    expect(pageLink.onclick).toHaveBeenCalled();
+                });
+
+                test('should let reset-form clicks through once listeners are unbound', () => {
+                    docBase.bindDOMListeners();
+                    docBase.unbindDOMListeners();
+                    dispatchCancelableEvent(resetLink, 'click');
+
+                    expect(resetLink.onclick).toHaveBeenCalled();
+                });
             });
         });
 

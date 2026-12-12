@@ -19,11 +19,14 @@ import {
     FORM_FIELD_SELECTOR,
     SCROLLABLE_FORM_FIELD_SELECTOR,
     applyFieldBorders,
+    blockResetFormClick,
     canScrollInDirection,
     getWheelDeltaPx,
+    hasLinkAnnotations,
     isPointInRect,
     isWithinScrollableElement,
     lockFormField,
+    markResetFormButtons,
     preventFormFieldDefault,
 } from './formFields';
 import PageTracker from '../../PageTracker';
@@ -2150,6 +2153,9 @@ class DocBaseViewer extends BaseViewer {
             // Blocks typing into fields pdf.js has attached but not yet locked
             this.docEl.addEventListener('beforeinput', preventFormFieldDefault);
             this.docEl.addEventListener('wheel', this.handleFormFieldWheel, { passive: false });
+            // Stops reset-form clicks, and every link click on a page not yet checked for them, in the capture phase
+            // before pdf.js's onclick on the link runs
+            this.docEl.addEventListener('click', blockResetFormClick, true);
 
             if (!checkPermission(this.options.file, PERMISSION_DOWNLOAD)) {
                 FORM_FIELD_COPY_EVENTS.forEach(eventName =>
@@ -2193,6 +2199,7 @@ class DocBaseViewer extends BaseViewer {
             this.docEl.removeEventListener('scroll', this.throttledScrollHandler);
             this.docEl.removeEventListener('beforeinput', preventFormFieldDefault);
             this.docEl.removeEventListener('wheel', this.handleFormFieldWheel);
+            this.docEl.removeEventListener('click', blockResetFormClick, true);
             FORM_FIELD_COPY_EVENTS.forEach(eventName =>
                 this.docEl.removeEventListener(eventName, preventFormFieldDefault),
             );
@@ -2297,7 +2304,8 @@ class DocBaseViewer extends BaseViewer {
     }
 
     /**
-     * Locks the page's form fields and draws their PDF border colors.
+     * Locks the page's form fields, marks its reset-form buttons, releases its other links, and draws the fields'
+     * PDF border colors.
      *
      * @private
      * @param {Object} event - event whose source is the pdf.js page view
@@ -2310,10 +2318,25 @@ class DocBaseViewer extends BaseViewer {
         }
 
         pageEl.querySelectorAll(FORM_FIELD_SELECTOR).forEach(lockFormField);
+
+        // Treats a failure to read field objects as a document without a form; pdf.js shares this cached promise,
+        // so it built no annotation layer and has already logged the error
+        const fieldObjects = await this.pdfViewer?.pdfDocument?.getFieldObjects().catch(() => null);
+
+        let annotations = null;
+        // pdf.js binds reset-form actions only for documents with field objects
+        if (fieldObjects && hasLinkAnnotations(pageEl)) {
+            try {
+                annotations = await source.pdfPage?.getAnnotations();
+            } catch (err) {
+                if (!this.isDestroyed()) {
+                    console.warn('Could not read page annotations, leaving reset-form buttons enabled', err); // eslint-disable-line no-console
+                }
+            }
+        }
+        markResetFormButtons(pageEl, annotations);
+
         if (!error) {
-            // Skips borders when field objects fail; pdf.js awaits this same cached promise for its annotation
-            // layers, so it has already logged and reported the rejection
-            const fieldObjects = await this.pdfViewer?.pdfDocument?.getFieldObjects().catch(() => null);
             applyFieldBorders(pageEl, fieldObjects);
         }
     }

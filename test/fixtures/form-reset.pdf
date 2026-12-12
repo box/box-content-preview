@@ -1,0 +1,85 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 7 0 R 13 0 R] /DR << /Font << /Helv 6 0 R >> >> /DA (/Helv 12 Tf 0 g) >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 9 0 R 11 0 R 14 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 6 0 R >> >> /Annots [5 0 R 7 0 R] >>
+endobj
+4 0 obj
+<< /Length 171 >>
+stream
+BT /F1 18 Tf 72 740 Td (Page 1: saved field and a Reset button) Tj ET
+BT /F1 12 Tf 72 700 Td (Reset clears every field to its PDF default when the form is editable.) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (ResetA) /F 4 /P 3 0 R /Rect [72 600 372 630] /DA (/Helv 12 Tf 0 g) /MK << /BC [0 0 0] >> /V (Saved A) >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (ResetButton) /F 4 /P 3 0 R /Rect [72 540 172 570] /MK << /BC [0 0 0] /BG [0.9 0.9 0.9] /CA (Reset) >> /A << /S /ResetForm >> /AP << /N 8 0 R >> >>
+endobj
+8 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 100 30] /Resources << /Font << /Helv 6 0 R >> >> /Length 90 >>
+stream
+0.9 g 0 0 100 30 re f 0 G 1 w 0.5 0.5 99 29 re S BT /Helv 12 Tf 0 g 30 10 Td (Reset) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 10 0 R /Resources << /Font << /F1 6 0 R >> >> >>
+endobj
+10 0 obj
+<< /Length 37 >>
+stream
+BT /F1 18 Tf 72 740 Td (Page 2) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 12 0 R /Resources << /Font << /F1 6 0 R >> >> >>
+endobj
+12 0 obj
+<< /Length 37 >>
+stream
+BT /F1 18 Tf 72 740 Td (Page 3) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /Widget /FT /Tx /T (ResetB) /F 4 /P 14 0 R /Rect [72 600 372 630] /DA (/Helv 12 Tf 0 g) /MK << /BC [0 0 0] >> /V (Saved B) >>
+endobj
+14 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 15 0 R /Resources << /Font << /F1 6 0 R >> >> /Annots [13 0 R] >>
+endobj
+15 0 obj
+<< /Length 80 >>
+stream
+BT /F1 18 Tf 72 740 Td (Page 4: saved field the Reset button also targets) Tj ET
+endstream
+endobj
+xref
+0 16
+0000000000 65535 f 
+0000000009 00000 n 
+0000000159 00000 n 
+0000000236 00000 n 
+0000000384 00000 n 
+0000000606 00000 n 
+0000000771 00000 n 
+0000000868 00000 n 
+0000001086 00000 n 
+0000001316 00000 n 
+0000001443 00000 n 
+0000001531 00000 n 
+0000001659 00000 n 
+0000001747 00000 n 
+0000001914 00000 n 
+0000002059 00000 n 
+trailer
+<< /Size 16 /Root 1 0 R >>
+startxref
+2190
+%%EOF
