@@ -1,3 +1,7 @@
+## 3.166.0 (2026-12-12)
+
+* feat(doc): scroll read-only PDF form fields under annotation layers (#2014) ([8d21cbf](https://github.com/box/box-content-preview/commit/8d21cbf)), closes [#2014](https://github.com/box/box-content-preview/issues/2014)
+
 ## 3.165.0 (2026-12-11)
 
 * feat(video): preload filmstrip_v2 sheets during healthy playback (#2016) ([18d83b2](https://github.com/box/box-content-preview/commit/18d83b2)), closes [#2016](https://github.com/box/box-content-preview/issues/2016)
