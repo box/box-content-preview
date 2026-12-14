@@ -1913,6 +1913,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
             let infoRequestUrls;
             let renderDelayMs;
             let onError;
+            let requestCountAtSettle;
 
             const getInfoResponse = ({ outcome, finishAt = 0, metadata }, elapsedMs) => {
                 if (outcome === NEVER_FINISHES || elapsedMs < finishAt) {
@@ -1942,6 +1943,9 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     ? 'pdf error'
                     : `other error: ${error.message}`;
             };
+            const recordRequestCountAtSettle = () => {
+                requestCountAtSettle = infoRequestUrls.length;
+            };
             const setStatusesAtLoad = (webpState, pdfState) => {
                 docBase.options.file.representations.entries[0].status.state = webpState;
                 docBase.options.representation.status.state = pdfState;
@@ -1951,6 +1955,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 jest.useFakeTimers();
                 const loadStartTime = Date.now();
                 infoRequestUrls = [];
+                requestCountAtSettle = undefined;
                 renderDelayMs = 500;
                 infoResponses = {
                     [PDF_INFO_URL]: { outcome: NEVER_FINISHES },
@@ -2003,11 +2008,15 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                         docBase.pdfViewer = { currentScale: 1 };
                         docBase.loaded = true;
                         docBase.pagerenderedHandler({ pageNumber: 1 });
+                        recordRequestCountAtSettle();
                     }, renderDelayMs);
                 });
 
                 // Preview destroys the viewer when it emits an error
-                onError = jest.fn(() => docBase.destroy());
+                onError = jest.fn(() => {
+                    recordRequestCountAtSettle();
+                    docBase.destroy();
+                });
                 docBase.on('error', onError);
                 stubs.consoleWarn = jest.spyOn(console, 'warn').mockImplementation();
             });
@@ -2097,6 +2106,7 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     const isNeitherRepDone = webp === NEVER_FINISHES && pdf === NEVER_FINISHES;
                     expect(countInfoRequests(WEBP_INFO_URL) > webpRequests).toBe(isNeitherRepDone);
                     expect(countInfoRequests(PDF_INFO_URL) > pdfRequests).toBe(pdf === NEVER_FINISHES);
+                    expect(requestCountAtSettle).toBe(outcome === 'loading' ? undefined : infoRequestUrls.length);
 
                     const hasWebpFailedWhilePolled =
                         isNeitherRepDone || (order === WEBP_FIRST.order && [STATUS_ERROR, SERVER_ERROR].includes(webp));
@@ -2135,10 +2145,9 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 expect(getLoadOutcome()).toBe('pdf error');
 
-                const requestCount = infoRequestUrls.length;
                 await jest.advanceTimersByTimeAsync(SETTLE_MS);
 
-                expect(infoRequestUrls.length).toBe(requestCount);
+                expect(infoRequestUrls.length).toBe(requestCountAtSettle);
                 expect(containerEl.querySelector(`.${CLASS_BOX_PREVIEW_PRELOAD_WRAPPER_DOCUMENT}`)).toBeNull();
             });
 

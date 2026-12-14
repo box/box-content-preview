@@ -62,6 +62,15 @@ describe('Document preload while the document is converting', () => {
     const pollThenSettle = (rep, { pendingPolls, finalState }) =>
         replyToInfoPolls(rep, pollCount => (pollCount < pendingPolls ? 'pending' : finalState));
 
+    const holdPdfPendingUntilReleased = finalState => {
+        let isPdfReleased = false;
+        replyToInfoPolls('pdf', () => (isPdfReleased ? finalState : 'pending'));
+        return () =>
+            cy.then(() => {
+                isPdfReleased = true;
+            });
+    };
+
     const openPreview = ({ webpState, pdfState }) => {
         cy.intercept('GET', `**/2.0/files/${fileId}*`, { body: createFileInfo({ webpState, pdfState }) }).as(
             'fileInfo',
@@ -85,17 +94,24 @@ describe('Document preload while the document is converting', () => {
 
     const getFirstPageCanvas = () => cy.getPreviewPage(1).find('.canvasWrapper canvas');
 
+    const waitForFirstPageRender = () => {
+        getFirstPageCanvas();
+        // pdf.js keeps loadingIcon on the page element itself until it fires pagerendered
+        cy.get('.page[data-page-number=1]').should('not.have.class', 'loadingIcon');
+    };
+
     beforeEach(() => {
         cy.visit('/');
     });
 
     it('Should show the webp preload while both reps convert, then replace it with pdf page 1', () => {
         pollThenSettle('webp', { pendingPolls: 0, finalState: 'success' });
-        pollThenSettle('pdf', { pendingPolls: 2, finalState: 'success' });
+        const releasePdf = holdPdfPendingUntilReleased('success');
         openPreview({ webpState: 'pending', pdfState: 'pending' });
 
         cy.get(PRELOAD_IMAGE).should('be.visible');
         cy.get('@pdfContent.all').should('have.length', 0);
+        releasePdf();
 
         getFirstPageCanvas();
         cy.get(PRELOAD_WRAPPER).should('not.exist');
@@ -103,11 +119,12 @@ describe('Document preload while the document is converting', () => {
 
     it('Should show a ready webp preload on load without polling it, then fill in the pdf', () => {
         pollThenSettle('webp', { pendingPolls: 0, finalState: 'success' });
-        pollThenSettle('pdf', { pendingPolls: 2, finalState: 'success' });
+        const releasePdf = holdPdfPendingUntilReleased('success');
         openPreview({ webpState: 'success', pdfState: 'pending' });
 
         cy.get(PRELOAD_IMAGE).should('be.visible');
         cy.get('@pdfContent.all').should('have.length', 0);
+        releasePdf();
 
         getFirstPageCanvas();
         cy.get(PRELOAD_WRAPPER).should('not.exist');
@@ -116,12 +133,13 @@ describe('Document preload while the document is converting', () => {
 
     it('Should keep the loading mask up when the webp rep fails, then show the pdf', () => {
         pollThenSettle('webp', { pendingPolls: 0, finalState: 'error' });
-        pollThenSettle('pdf', { pendingPolls: 2, finalState: 'success' });
+        const releasePdf = holdPdfPendingUntilReleased('success');
         openPreview({ webpState: 'pending', pdfState: 'pending' });
 
         cy.wait('@webpInfo');
         cy.get('.bp-loading-wrapper').should('be.visible');
         cy.get('@pdfContent.all').should('have.length', 0);
+        releasePdf();
 
         getFirstPageCanvas();
         cy.get('.bp-loading-wrapper').should('not.be.visible');
@@ -130,13 +148,16 @@ describe('Document preload while the document is converting', () => {
 
     it('Should show the error screen with no preload left when the pdf rep fails after the webp preload shows', () => {
         pollThenSettle('webp', { pendingPolls: 0, finalState: 'success' });
-        pollThenSettle('pdf', { pendingPolls: 2, finalState: 'error' });
+        const releasePdf = holdPdfPendingUntilReleased('error');
         openPreview({ webpState: 'pending', pdfState: 'pending' });
 
         cy.get(PRELOAD_IMAGE).should('be.visible');
+        releasePdf();
 
         cy.get('.bp-error').should('be.visible');
-        cy.get('@pdfInfo.all').should('have.length', 3);
+        cy.get('@pdfInfo.all').then(pdfPolls => {
+            expect(pdfPolls.at(-1).response.body.status.state).to.equal('error');
+        });
         cy.get('@pdfContent.all').should('have.length', 0);
         cy.get(PRELOAD_WRAPPER).should('not.exist');
     });
@@ -147,7 +168,8 @@ describe('Document preload while the document is converting', () => {
         pollThenSettle('pdf', { pendingPolls: 1, finalState: 'success' });
         openPreview({ webpState: 'pending', pdfState: 'pending' });
 
-        getFirstPageCanvas().then(() => {
+        waitForFirstPageRender();
+        cy.then(() => {
             hasFirstPageRendered = true;
         });
         cy.get('@webpInfo.all').then(pollsBeforeRender => {
