@@ -1,3 +1,7 @@
+## 3.167.0 (2026-12-14)
+
+* feat(doc): block PDF reset-form buttons and pass hotkeys from fields (#2024) ([6b81a84](https://github.com/box/box-content-preview/commit/6b81a84)), closes [#2024](https://github.com/box/box-content-preview/issues/2024)
+
 ## 3.166.0 (2026-12-12)
 
 * feat(doc): scroll read-only PDF form fields under annotation layers (#2014) ([8d21cbf](https://github.com/box/box-content-preview/commit/8d21cbf)), closes [#2014](https://github.com/box/box-content-preview/issues/2014)
