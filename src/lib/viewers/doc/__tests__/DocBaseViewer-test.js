@@ -26,12 +26,15 @@ import DocFirstPreloader from '../DocFirstPreloader';
 import fullscreen from '../../../Fullscreen';
 import {
     ANNOTATOR_EVENT,
+    CLASS_BOX_PREVIEW_PRELOAD_WRAPPER_DOCUMENT,
     CLASS_HIDDEN,
+    CLASS_IS_TRANSPARENT,
     DOCUMENT_FTUX_CURSOR_SEEN_KEY,
     PERMISSION_DOWNLOAD,
     STATUS_ERROR,
     STATUS_PENDING,
     STATUS_SUCCESS,
+    STATUS_VIEWABLE,
     SELECTOR_BOX_PREVIEW_CONTENT,
     CLASS_ANNOTATIONS_DOCUMENT_FTUX_CURSOR_SEEN,
     CLASS_BOX_PREVIEW_THUMBNAILS_CONTAINER,
@@ -1893,6 +1896,304 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
 
                 expect(docBase.showPreload).not.toHaveBeenCalled();
             });
+        });
+
+        describe('webp preload and main rep polling race', () => {
+            const PDF_INFO_URL = 'https://info/pdf';
+            const WEBP_INFO_URL = 'https://info/webp';
+            const WEBP_PAGED_URL = `https://webp/${PAGED_URL_TEMPLATE_PAGE_NUMBER_HOLDER}`;
+            const NEVER_FINISHES = 'never finishes';
+            const NO_RESPONSE = 'no response';
+            const SERVER_ERROR = 'info request 5xx';
+            const RACE_WINDOW_MS = 30 * 1000;
+            const SETTLE_MS = 5 * 60 * 1000;
+            const WEBP_FIRST = { order: 'webp first', webpFinishAt: 4000, pdfFinishAt: 8000 };
+            const PDF_FIRST = { order: 'pdf first', webpFinishAt: 8000, pdfFinishAt: 4000 };
+            let infoResponses;
+            let infoRequestUrls;
+            let renderDelayMs;
+            let onError;
+
+            const getInfoResponse = ({ outcome, finishAt = 0, metadata }, elapsedMs) => {
+                if (outcome === NEVER_FINISHES || elapsedMs < finishAt) {
+                    return Promise.resolve({ status: { state: STATUS_PENDING } });
+                }
+                if (outcome === SERVER_ERROR) {
+                    return Promise.reject(new Error('Request failed with status 500'));
+                }
+                if (outcome === NO_RESPONSE) {
+                    return new Promise(() => {});
+                }
+                return Promise.resolve({ status: { state: outcome }, metadata });
+            };
+            const isPreloadVisible = () =>
+                [...containerEl.querySelectorAll(`.${CLASS_BOX_PREVIEW_PRELOAD_WRAPPER_DOCUMENT}`)].some(
+                    wrapper => !wrapper.classList.contains(CLASS_IS_TRANSPARENT),
+                );
+            const hasShownWebpPreload = () =>
+                docBase.preloader.showPreload.mock.calls.some(([, , pagedUrl]) => pagedUrl === WEBP_PAGED_URL);
+            const countInfoRequests = url => infoRequestUrls.filter(requestUrl => requestUrl === url).length;
+            const getLoadOutcome = () => {
+                if (!onError.mock.calls.length) {
+                    return docBase.somePageRendered ? 'pdf' : 'loading';
+                }
+                const [[error]] = onError.mock.calls;
+                return error.details?.representation?.representation === 'pdf'
+                    ? 'pdf error'
+                    : `other error: ${error.message}`;
+            };
+            const setStatusesAtLoad = (webpState, pdfState) => {
+                docBase.options.file.representations.entries[0].status.state = webpState;
+                docBase.options.representation.status.state = pdfState;
+            };
+
+            beforeEach(() => {
+                jest.useFakeTimers();
+                const loadStartTime = Date.now();
+                infoRequestUrls = [];
+                renderDelayMs = 500;
+                infoResponses = {
+                    [PDF_INFO_URL]: { outcome: NEVER_FINISHES },
+                    [WEBP_INFO_URL]: { outcome: NEVER_FINISHES },
+                };
+                jest.spyOn(docBase.api, 'get').mockImplementation(url => {
+                    const infoUrl = [PDF_INFO_URL, WEBP_INFO_URL].find(repInfoUrl => url.startsWith(repInfoUrl));
+                    infoRequestUrls.push(infoUrl);
+                    return getInfoResponse(infoResponses[infoUrl], Date.now() - loadStartTime);
+                });
+
+                docBase.options.file = {
+                    id: '0',
+                    representations: {
+                        entries: [
+                            {
+                                representation: 'webp',
+                                info: { url: WEBP_INFO_URL },
+                                status: { state: STATUS_PENDING },
+                                content: { url_template: 'https://webp/{+asset_path}' },
+                            },
+                        ],
+                    },
+                };
+                docBase.options.representation = {
+                    representation: 'pdf',
+                    info: { url: PDF_INFO_URL },
+                    status: { state: STATUS_PENDING },
+                    content: { url_template: 'pdf-template' },
+                };
+                docBase.options.features = { docFirstPages: { enabled: true, isWebpPreloadPollingEnabled: true } };
+                docBase.options.viewer = { NAME: 'Document' };
+                docBase.options.viewers = { Document: { preload: true } };
+                docBase.docFirstPagesEnabled = true;
+
+                // Mounts only the preload wrapper so isPreloadVisible can find it. Skips the image fetch and
+                // the real preloader's check for an already loaded document.
+                docBase.preloader = new DocFirstPreloader();
+                jest.spyOn(docBase.preloader, 'showPreload').mockImplementation((preloadUrl, container) => {
+                    docBase.preloader.initializePreloadContainerComponents(container);
+                });
+
+                jest.spyOn(docBase, 'loadAssets').mockResolvedValue();
+                jest.spyOn(docBase, 'createContentUrlV2').mockImplementation(url => url);
+                jest.spyOn(docBase, 'renderUI').mockImplementation();
+                jest.spyOn(docBase, 'initThumbnails').mockImplementation();
+                jest.spyOn(docBase, 'resize').mockImplementation();
+                jest.spyOn(docBase, 'handleAssetAndRepLoad').mockImplementation(() => {
+                    setTimeout(() => {
+                        docBase.pdfViewer = { currentScale: 1 };
+                        docBase.loaded = true;
+                        docBase.pagerenderedHandler({ pageNumber: 1 });
+                    }, renderDelayMs);
+                });
+
+                // Preview destroys the viewer when it emits an error
+                onError = jest.fn(() => docBase.destroy());
+                docBase.on('error', onError);
+                stubs.consoleWarn = jest.spyOn(console, 'warn').mockImplementation();
+            });
+
+            test.each`
+                webpAtLoad        | pdfAtLoad          | preloadShown | outcome
+                ${STATUS_SUCCESS} | ${STATUS_PENDING}  | ${true}      | ${'pdf'}
+                ${STATUS_ERROR}   | ${STATUS_PENDING}  | ${false}     | ${'pdf'}
+                ${STATUS_PENDING} | ${STATUS_SUCCESS}  | ${false}     | ${'pdf'}
+                ${STATUS_PENDING} | ${STATUS_VIEWABLE} | ${false}     | ${'pdf'}
+                ${STATUS_PENDING} | ${STATUS_ERROR}    | ${false}     | ${'pdf error'}
+                ${STATUS_SUCCESS} | ${STATUS_SUCCESS}  | ${true}      | ${'pdf'}
+            `(
+                'should not poll the webp rep when it is $webpAtLoad and the main rep is $pdfAtLoad at load',
+                async ({ webpAtLoad, pdfAtLoad, preloadShown, outcome }) => {
+                    setStatusesAtLoad(webpAtLoad, pdfAtLoad);
+                    infoResponses[PDF_INFO_URL] = { outcome: STATUS_SUCCESS, finishAt: 4000 };
+
+                    docBase.load();
+                    await jest.advanceTimersByTimeAsync(SETTLE_MS);
+
+                    expect(docBase.webpPreloadRepStatus).toBeUndefined();
+                    expect(countInfoRequests(WEBP_INFO_URL)).toBe(0);
+                    expect(hasShownWebpPreload()).toBe(preloadShown);
+                    expect(getLoadOutcome()).toBe(outcome);
+                    expect(isPreloadVisible()).toBe(false);
+
+                    const pdfRequests = countInfoRequests(PDF_INFO_URL);
+                    await jest.advanceTimersByTimeAsync(SETTLE_MS);
+
+                    expect(countInfoRequests(PDF_INFO_URL)).toBe(pdfRequests);
+                    expect(stubs.consoleWarn).not.toHaveBeenCalled();
+                },
+            );
+
+            test('should poll the webp rep when both reps are none at load', async () => {
+                setStatusesAtLoad(STATUS_NONE, STATUS_NONE);
+                infoResponses[WEBP_INFO_URL] = { outcome: STATUS_SUCCESS, finishAt: WEBP_FIRST.webpFinishAt };
+                infoResponses[PDF_INFO_URL] = { outcome: STATUS_SUCCESS, finishAt: WEBP_FIRST.pdfFinishAt };
+
+                docBase.load();
+                await jest.advanceTimersByTimeAsync(SETTLE_MS);
+
+                expect(countInfoRequests(WEBP_INFO_URL)).toBeGreaterThan(0);
+                expect(hasShownWebpPreload()).toBe(true);
+                expect(getLoadOutcome()).toBe('pdf');
+                expect(isPreloadVisible()).toBe(false);
+            });
+
+            test.each([
+                { ...WEBP_FIRST, webp: STATUS_SUCCESS, pdf: STATUS_SUCCESS, preloadShown: true, outcome: 'pdf' },
+                { ...WEBP_FIRST, webp: STATUS_SUCCESS, pdf: STATUS_ERROR, preloadShown: true, outcome: 'pdf error' },
+                { ...WEBP_FIRST, webp: STATUS_ERROR, pdf: STATUS_SUCCESS, preloadShown: false, outcome: 'pdf' },
+                { ...WEBP_FIRST, webp: STATUS_ERROR, pdf: STATUS_ERROR, preloadShown: false, outcome: 'pdf error' },
+                { ...WEBP_FIRST, webp: SERVER_ERROR, pdf: STATUS_SUCCESS, preloadShown: false, outcome: 'pdf' },
+                { ...WEBP_FIRST, webp: SERVER_ERROR, pdf: STATUS_ERROR, preloadShown: false, outcome: 'pdf error' },
+                { ...PDF_FIRST, webp: STATUS_SUCCESS, pdf: STATUS_SUCCESS, preloadShown: false, outcome: 'pdf' },
+                { ...PDF_FIRST, webp: STATUS_SUCCESS, pdf: STATUS_ERROR, preloadShown: false, outcome: 'pdf error' },
+                { ...PDF_FIRST, webp: STATUS_ERROR, pdf: STATUS_SUCCESS, preloadShown: false, outcome: 'pdf' },
+                { ...PDF_FIRST, webp: STATUS_ERROR, pdf: STATUS_ERROR, preloadShown: false, outcome: 'pdf error' },
+                { ...PDF_FIRST, webp: SERVER_ERROR, pdf: STATUS_SUCCESS, preloadShown: false, outcome: 'pdf' },
+                { ...PDF_FIRST, webp: SERVER_ERROR, pdf: STATUS_ERROR, preloadShown: false, outcome: 'pdf error' },
+                { ...WEBP_FIRST, webp: NEVER_FINISHES, pdf: STATUS_SUCCESS, preloadShown: false, outcome: 'pdf' },
+                { ...WEBP_FIRST, webp: NEVER_FINISHES, pdf: STATUS_ERROR, preloadShown: false, outcome: 'pdf error' },
+                { ...WEBP_FIRST, webp: STATUS_SUCCESS, pdf: NEVER_FINISHES, preloadShown: true, outcome: 'loading' },
+                { ...WEBP_FIRST, webp: STATUS_ERROR, pdf: NEVER_FINISHES, preloadShown: false, outcome: 'loading' },
+                { ...WEBP_FIRST, webp: SERVER_ERROR, pdf: NEVER_FINISHES, preloadShown: false, outcome: 'loading' },
+                { ...WEBP_FIRST, webp: NEVER_FINISHES, pdf: NEVER_FINISHES, preloadShown: false, outcome: 'loading' },
+            ])(
+                'should settle the race with webp $webp and pdf $pdf ($order)',
+                async ({ order, webp, pdf, webpFinishAt, pdfFinishAt, preloadShown, outcome }) => {
+                    infoResponses[WEBP_INFO_URL] = { outcome: webp, finishAt: webpFinishAt };
+                    infoResponses[PDF_INFO_URL] = { outcome: pdf, finishAt: pdfFinishAt };
+
+                    docBase.load();
+                    await jest.advanceTimersByTimeAsync(RACE_WINDOW_MS);
+
+                    expect(countInfoRequests(WEBP_INFO_URL)).toBeGreaterThan(0);
+                    expect(hasShownWebpPreload()).toBe(preloadShown);
+                    expect(getLoadOutcome()).toBe(outcome);
+                    expect(isPreloadVisible()).toBe(preloadShown && outcome === 'loading');
+
+                    const webpRequests = countInfoRequests(WEBP_INFO_URL);
+                    const pdfRequests = countInfoRequests(PDF_INFO_URL);
+                    await jest.advanceTimersByTimeAsync(SETTLE_MS);
+
+                    const isNeitherRepDone = webp === NEVER_FINISHES && pdf === NEVER_FINISHES;
+                    expect(countInfoRequests(WEBP_INFO_URL) > webpRequests).toBe(isNeitherRepDone);
+                    expect(countInfoRequests(PDF_INFO_URL) > pdfRequests).toBe(pdf === NEVER_FINISHES);
+
+                    const hasWebpFailedWhilePolled =
+                        isNeitherRepDone || (order === WEBP_FIRST.order && [STATUS_ERROR, SERVER_ERROR].includes(webp));
+                    expect(stubs.consoleWarn).toHaveBeenCalledTimes(hasWebpFailedWhilePolled ? 1 : 0);
+                },
+            );
+
+            test('should hide a webp preload that finishes after the main rep but before page 1 renders', async () => {
+                renderDelayMs = 2000;
+                infoResponses[PDF_INFO_URL] = { outcome: STATUS_SUCCESS, finishAt: 4000 };
+                infoResponses[WEBP_INFO_URL] = { outcome: STATUS_SUCCESS, finishAt: 4500 };
+
+                docBase.load();
+                await jest.advanceTimersByTimeAsync(5500);
+
+                expect(docBase.handleAssetAndRepLoad).toHaveBeenCalled();
+                expect(docBase.somePageRendered).toBeFalsy();
+                expect(isPreloadVisible()).toBe(true);
+
+                await jest.advanceTimersByTimeAsync(1000);
+
+                expect(docBase.somePageRendered).toBe(true);
+                expect(isPreloadVisible()).toBe(false);
+            });
+
+            test('should leave no preload or poll behind when the main rep errors after the webp preload shows', async () => {
+                infoResponses[WEBP_INFO_URL] = { outcome: STATUS_SUCCESS, finishAt: 4000 };
+                infoResponses[PDF_INFO_URL] = { outcome: STATUS_ERROR, finishAt: 8000 };
+
+                docBase.load();
+                await jest.advanceTimersByTimeAsync(6000);
+
+                expect(isPreloadVisible()).toBe(true);
+
+                await jest.advanceTimersByTimeAsync(3000);
+
+                expect(getLoadOutcome()).toBe('pdf error');
+
+                const requestCount = infoRequestUrls.length;
+                await jest.advanceTimersByTimeAsync(SETTLE_MS);
+
+                expect(infoRequestUrls.length).toBe(requestCount);
+                expect(containerEl.querySelector(`.${CLASS_BOX_PREVIEW_PRELOAD_WRAPPER_DOCUMENT}`)).toBeNull();
+            });
+
+            test('should not let the webp poll extend the load timeout once the main rep stops responding', async () => {
+                infoResponses[PDF_INFO_URL] = { outcome: NO_RESPONSE };
+
+                docBase.load();
+                await jest.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS - 1);
+
+                expect(countInfoRequests(WEBP_INFO_URL)).toBeGreaterThan(1);
+                expect(onError).not.toHaveBeenCalled();
+
+                await jest.advanceTimersByTimeAsync(1);
+
+                expect(onError).toHaveBeenCalledWith(expect.objectContaining({ code: ERROR_CODE.VIEWER_LOAD_TIMEOUT }));
+            });
+
+            test('should stop polling the webp rep at the load timeout while the main rep keeps the load alive', async () => {
+                docBase.load();
+                await jest.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS);
+
+                expect(stubs.consoleWarn).toHaveBeenCalledWith(
+                    expect.stringContaining('webp preload rep'),
+                    expect.objectContaining({ code: ERROR_CODE.CONVERSION_TRY_AGAIN_LATER }),
+                );
+
+                const webpRequests = countInfoRequests(WEBP_INFO_URL);
+                await jest.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS);
+
+                expect(countInfoRequests(WEBP_INFO_URL)).toBe(webpRequests);
+                expect(onError).not.toHaveBeenCalled();
+            });
+
+            test.each([
+                { metadata: undefined, pageCount: 1 },
+                { metadata: {}, pageCount: 1 },
+                { metadata: { pages: 3 }, pageCount: 3 },
+            ])(
+                'should show a $pageCount-page webp preload when the info response metadata is $metadata',
+                async ({ metadata, pageCount }) => {
+                    infoResponses[WEBP_INFO_URL] = { outcome: STATUS_SUCCESS, metadata };
+
+                    docBase.load();
+                    await jest.advanceTimersByTimeAsync(3000);
+
+                    expect(docBase.preloader.showPreload).toHaveBeenCalledWith(
+                        null,
+                        containerEl,
+                        WEBP_PAGED_URL,
+                        pageCount,
+                        docBase,
+                        expect.any(Object),
+                    );
+                },
+            );
         });
 
         describe('swapToOcrPdf()', () => {
