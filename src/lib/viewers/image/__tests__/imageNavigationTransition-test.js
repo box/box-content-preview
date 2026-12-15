@@ -208,6 +208,7 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             const next = createViewer({ rect: NEXT_IMAGE, src: 'blob:http://localhost/next' });
             revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
             await flushDecode();
+            now += RAPID_NAVIGATION_MS;
             holdImage({ fileId: '2', hostEl, ...next });
             const last = createViewer({ rect: IMAGE });
 
@@ -231,6 +232,25 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
 
             expect(getOverlay()).toBeNull();
             expect(next.viewerEl.style.opacity).toBe('');
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/shown');
+            expect(jest.getTimerCount()).toBe(0);
+        });
+
+        test('should show the image at once when navigating again soon after a slide ends', async () => {
+            hold('1');
+            const next = createViewer({ rect: NEXT_IMAGE, src: 'blob:http://localhost/next' });
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
+            await flushDecode();
+            jest.advanceTimersByTime(MOTION_MS);
+            now += RAPID_NAVIGATION_MS - 1;
+            holdImage({ fileId: '2', hostEl, ...next });
+            const last = createViewer({ rect: IMAGE });
+
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...last });
+
+            expect(getOverlay()).toBeNull();
+            expect(last.viewerEl.style.opacity).toBe('');
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/next');
         });
 
         test('should slide again after a pause in navigation', async () => {

@@ -1,4 +1,5 @@
 import { CLASS_IMAGE_NAVIGATION_TRANSITION, CLASS_INVISIBLE } from '../../constants';
+import { getCurrentTimeMs } from '../../util';
 
 // How long the held image waits for the next image viewer before it fades out alone.
 export const MAX_HOLD_MS = 500;
@@ -91,7 +92,7 @@ const fadeAlone = transition => {
  * @return {boolean}
  */
 export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl }) {
-    const now = performance.now();
+    const now = getCurrentTimeMs();
     const isSoonAfterLast = now - lastHoldAt < RAPID_NAVIGATION_MS;
     lastHoldAt = now;
 
@@ -153,8 +154,8 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
  * one image's box to the other's. Dissolves without sliding with reduced motion or for a file outside
  * the collection. After rapid navigation (navigating again before the next image shows, while it
  * comes in, or within `RAPID_NAVIGATION_MS` of the previous navigation), removes the held image
- * without animating. Does nothing when no image is held in
- * `hostEl`, so a preview never animates in from another preview's image, as in version comparison.
+ * without animating. Does nothing when no image is held in `hostEl`, so a preview never animates in
+ * from another preview's image, as in version comparison.
  *
  * @param {Object} options
  * @param {string[]} options.collection - File IDs the user navigates through
