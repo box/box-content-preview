@@ -1,3 +1,10 @@
+## 3.170.0 (2026-12-15)
+
+* feat(image): enhance skipping the animation on rapid navigation (#2035) ([a93701a](https://github.com/box/box-content-preview/commit/a93701a)), closes [#2035](https://github.com/box/box-content-preview/issues/2035)
+* feat(video): retry filmstrip_v2 manifest loads and cap failed sheets (#2033) ([1bf598b](https://github.com/box/box-content-preview/commit/1bf598b)), closes [#2033](https://github.com/box/box-content-preview/issues/2033)
+* chore(i18n): update translations (#2003) ([74ba2cc](https://github.com/box/box-content-preview/commit/74ba2cc)), closes [#2003](https://github.com/box/box-content-preview/issues/2003)
+* fix(e2e): read access token from repository secret (#2032) ([10b9bb4](https://github.com/box/box-content-preview/commit/10b9bb4)), closes [#2032](https://github.com/box/box-content-preview/issues/2032)
+
 ## 3.169.0 (2026-12-15)
 
 * fix(image): drop the held image when the same file loads again (#2027) ([881bd9d](https://github.com/box/box-content-preview/commit/881bd9d)), closes [#2027](https://github.com/box/box-content-preview/issues/2027)
