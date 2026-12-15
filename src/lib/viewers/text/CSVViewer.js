@@ -23,7 +23,7 @@ const ERROR_PRIORITY = {
     [PAPAPARSE_ERROR_TYPES.FIELD_MISMATCH]: 2,
 };
 const LINE_BREAK_BYTES = [0x0a, 0x0d];
-const TRAILING_BYTES_TO_CHECK = 64;
+const LINE_BREAK_SCAN_BYTES = 1024;
 
 /**
  * Removes line breaks from the end of the content. Papa Parse adds an empty row after a final line break and
@@ -33,17 +33,24 @@ const TRAILING_BYTES_TO_CHECK = 64;
  * @return {Promise<Blob>} CSV content without trailing line breaks
  */
 export function trimTrailingLineBreaks(blob) {
-    return blob
-        .slice(-TRAILING_BYTES_TO_CHECK)
-        .arrayBuffer()
-        .then(buffer => {
-            const tail = new Uint8Array(buffer);
-            let lineBreakCount = 0;
-            while (lineBreakCount < tail.length && LINE_BREAK_BYTES.includes(tail[tail.length - 1 - lineBreakCount])) {
-                lineBreakCount += 1;
-            }
-            return lineBreakCount ? blob.slice(0, blob.size - lineBreakCount, blob.type) : blob;
-        });
+    const findContentEnd = end => {
+        const start = Math.max(0, end - LINE_BREAK_SCAN_BYTES);
+        return blob
+            .slice(start, end)
+            .arrayBuffer()
+            .then(buffer => {
+                const bytes = new Uint8Array(buffer);
+                let index = bytes.length;
+                while (index > 0 && LINE_BREAK_BYTES.includes(bytes[index - 1])) {
+                    index -= 1;
+                }
+                return index === 0 && start > 0 ? findContentEnd(start) : start + index;
+            });
+    };
+
+    return findContentEnd(blob.size).then(contentEnd =>
+        contentEnd === blob.size ? blob : blob.slice(0, contentEnd, blob.type),
+    );
 }
 
 class CSVViewer extends TextBaseViewer {
@@ -116,6 +123,9 @@ class CSVViewer extends TextBaseViewer {
                 return this.fetchContentAsBlob(contentUrl)
                     .then(trimTrailingLineBreaks)
                     .then(blob => {
+                        if (this.isDestroyed()) {
+                            return;
+                        }
                         this.blobUrl = URL.createObjectURL(blob);
                         parseCSV(this.blobUrl);
                     });

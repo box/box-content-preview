@@ -180,6 +180,19 @@ describe('lib/viewers/text/CSVViewer', () => {
             });
         });
 
+        test('should not create a blob URL or parse if the viewer is destroyed while the content loads', () => {
+            Object.defineProperty(TextBaseViewer.prototype, 'load', { value: jest.fn() });
+            jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('csvUrl');
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n']));
+            jest.spyOn(csv, 'isDestroyed').mockReturnValue(true);
+
+            return csv.load().then(() => {
+                expect(URL.createObjectURL).not.toBeCalled();
+                expect(window.Papa.parse).not.toBeCalled();
+                expect(csv.blobUrl).toBeUndefined();
+            });
+        });
+
         test('should fetch the content, trim trailing line breaks, and pass a blob URL to PapaParse', () => {
             Object.defineProperty(TextBaseViewer.prototype, 'load', { value: jest.fn() });
             const contentUrl = 'someContentUrl';
@@ -230,6 +243,12 @@ describe('lib/viewers/text/CSVViewer', () => {
             expect(await trimTrailingLineBreaks(blob)).toBe(blob);
         });
 
+        test('should trim line breaks that run past the first block it reads', async () => {
+            const trimmed = await trimTrailingLineBreaks(new Blob([`a,b\n1,2${'\r\n'.repeat(1500)}`]));
+
+            expect(await readBlob(trimmed, 'readAsText')).toBe('a,b\n1,2');
+        });
+
         test('should only check the end of large content', async () => {
             const body = 'a,b\n'.repeat(10000);
             const trimmed = await trimTrailingLineBreaks(new Blob([body]));
@@ -245,14 +264,14 @@ describe('lib/viewers/text/CSVViewer', () => {
             'should keep the comma delimiter for $name whether or not the file ends with a line break',
             async ({ rows }) => {
                 const delimiters = await Promise.all(
-                    ['', '\n', '\r\n'].map(async ending => {
-                        const content = rows.join(ending || '\n') + ending;
+                    ['', '\n', '\r\n', '\n'.repeat(65)].map(async ending => {
+                        const content = rows.join(ending === '\r\n' ? '\r\n' : '\n') + ending;
                         const trimmed = await trimTrailingLineBreaks(new Blob([content]));
                         return Papa.parse(await readBlob(trimmed, 'readAsText')).meta.delimiter;
                     }),
                 );
 
-                expect(delimiters).toEqual([',', ',', ',']);
+                expect(delimiters).toEqual([',', ',', ',', ',']);
             },
         );
     });
