@@ -1438,7 +1438,7 @@ describe('lib/viewers/media/DashViewer', () => {
                 expect(startPreload).not.toBeCalled();
             });
 
-            test('should preload the other sheets when the sheet at the playhead failed too often', async () => {
+            test('should preload the other sheets once the sheet at the playhead fails too often, without a playback event', async () => {
                 stubs.fetchBlobUrl.mockImplementation(url =>
                     url === sheet2Url ? new Promise(() => {}) : Promise.reject(new Error('500')),
                 );
@@ -1447,10 +1447,8 @@ describe('lib/viewers/media/DashViewer', () => {
                 await flushPromises();
                 dash.filmstripV2Loader.requestSheetAt(0, { immediate: true });
                 await flushPromises();
+
                 expect(dash.filmstripV2Loader.isSheetUnavailableAt(0)).toBe(true);
-
-                dash.mediaEl.dispatchEvent(new Event('timeupdate'));
-
                 expect(stubs.fetchBlobUrl).toBeCalledWith(sheet2Url, { signal: expect.any(AbortSignal) });
             });
 
