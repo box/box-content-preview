@@ -254,6 +254,7 @@ $bp-WaveformRange-draft-color: rgb(36 134 252);
 .bp-WaveformRange[data-readonly='false'] {
     .bp-WaveformRange-region {
         border: 2px solid $bp-WaveformRange-draft-color;
+        background: rgb($bp-WaveformRange-draft-color, 16%);
     }
 
     &.bp-WaveformRange--highlight,
