@@ -7,8 +7,7 @@ import './CSV.scss';
 
 const PAPAPARSE_JS = `third-party/text/${TEXT_STATIC_ASSETS_VERSION}/papaparse.min.js`;
 
-const npmBoxCSV =
-    typeof __BCP_NPM_BUILD__ !== 'undefined' && __BCP_NPM_BUILD__ ? require('./BoxCSV').default : null;
+const npmBoxCSV = typeof __BCP_NPM_BUILD__ !== 'undefined' && __BCP_NPM_BUILD__ ? require('./BoxCSV').default : null;
 
 function viewerScripts() {
     return isNpmBuild() ? [PAPAPARSE_JS] : [PAPAPARSE_JS, 'csv.js'];
@@ -23,6 +22,50 @@ const ERROR_PRIORITY = {
     [PAPAPARSE_ERROR_TYPES.QUOTES]: 1,
     [PAPAPARSE_ERROR_TYPES.FIELD_MISMATCH]: 2,
 };
+const DELIMITER_SAMPLE_BYTES = 64 * 1024;
+
+function readBlobText(blob) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(blob);
+    });
+}
+
+/**
+ * Infers the CSV delimiter from a bounded prefix of the file while ignoring empty lines.
+ * In Papa Parse 5.7.x, the synthetic empty row after a final line break is included in delimiter
+ * scoring when skipEmptyLines is false, which can cause short files to pick the wrong delimiter.
+ * Scoring the delimiter separately keeps row display unchanged (including trailing blank rows).
+ *
+ * @param {Blob} blob - CSV content
+ * @return {Promise<string|undefined>} Detected delimiter, or undefined to let Papa Parse decide
+ */
+export function detectDelimiter(blob) {
+    if (!blob || !blob.size) {
+        return Promise.resolve(undefined);
+    }
+
+    const isPartial = blob.size > DELIMITER_SAMPLE_BYTES;
+    const sample = isPartial ? blob.slice(0, DELIMITER_SAMPLE_BYTES) : blob;
+
+    return readBlobText(sample)
+        .then(text => {
+            const results = Papa.parse(text, { preview: 10, skipEmptyLines: true });
+            if (!results || !results.meta || !results.meta.delimiter) {
+                return undefined;
+            }
+            if (isPartial && !results.meta.truncated) {
+                return undefined;
+            }
+            const hasDelimiterError =
+                Array.isArray(results.errors) &&
+                results.errors.some(err => err.type === PAPAPARSE_ERROR_TYPES.DELIMITER);
+            return hasDelimiterError ? undefined : results.meta.delimiter;
+        })
+        .catch(() => undefined);
+}
 
 class CSVViewer extends TextBaseViewer {
     /**
@@ -69,8 +112,8 @@ class CSVViewer extends TextBaseViewer {
         return Promise.all([this.loadAssets(viewerScripts()), this.getRepStatus().getPromise()])
             .then(() => {
                 this.startLoadTimer();
-                const parseCSV = url => {
-                    Papa.parse(url, {
+                const parseCSV = (url, delimiter) => {
+                    const config = {
                         download: true,
                         error: (err, file, inputElem, reason) => {
                             const error = new PreviewError(ERROR_CODE.LOAD_CSV, __('error_refresh'), { reason });
@@ -87,13 +130,27 @@ class CSVViewer extends TextBaseViewer {
                             this.finishLoading();
                         },
                         worker: true,
-                    });
+                    };
+
+                    if (delimiter) {
+                        config.delimiter = delimiter;
+                    }
+
+                    Papa.parse(url, config);
                 };
 
                 const contentUrl = this.createContentUrlV2(template);
-                return this.fetchContentAsBlobUrl(contentUrl).then(blobUrl => {
-                    this.blobUrl = blobUrl;
-                    parseCSV(blobUrl);
+                return this.fetchContentAsBlob(contentUrl).then(blob => {
+                    if (this.isDestroyed()) {
+                        return undefined;
+                    }
+                    return detectDelimiter(blob).then(delimiter => {
+                        if (this.isDestroyed()) {
+                            return;
+                        }
+                        this.blobUrl = URL.createObjectURL(blob);
+                        parseCSV(this.blobUrl, delimiter);
+                    });
                 });
             })
             .catch(this.handleAssetError);

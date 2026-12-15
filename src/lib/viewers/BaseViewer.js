@@ -523,6 +523,29 @@ class BaseViewer extends EventEmitter {
     }
 
     /**
+     * Fetches content from a URL using auth headers and returns it as a blob.
+     *
+     * @protected
+     * @param {string} url - Content URL (without access_token in query params)
+     * @param {Object} [options]
+     * @param {AbortSignal} [options.signal] - Cancels the request
+     * @return {Promise<Blob>} Promise resolving to the content, or rejecting if the request was aborted
+     */
+    fetchContentAsBlob(url, { signal } = {}) {
+        const headers = this.appendAuthHeader();
+        return this.api.get(url, { type: 'blob', headers, signal }).then(data => {
+            // Api resolves a request that got no response, such as an aborted or offline one, with nothing
+            if (signal?.aborted) {
+                throw new DOMException('The request was aborted', 'AbortError');
+            }
+            if (data === undefined) {
+                throw new Error('Empty response');
+            }
+            return data instanceof Blob ? data : new Blob([data]);
+        });
+    }
+
+    /**
      * Fetches content from a URL using auth headers and returns a blob URL.
      * Used for loading content into HTML elements (img, video, audio) that
      * cannot send custom headers natively.
@@ -533,19 +556,8 @@ class BaseViewer extends EventEmitter {
      * @param {AbortSignal} [options.signal] - Cancels the request
      * @return {Promise<string>} Promise resolving to a blob URL, or rejecting if the request was aborted
      */
-    fetchContentAsBlobUrl(url, { signal } = {}) {
-        const headers = this.appendAuthHeader();
-        return this.api.get(url, { type: 'blob', headers, signal }).then(data => {
-            // Api resolves a request that got no response, such as an aborted or offline one, with nothing
-            if (signal?.aborted) {
-                throw new DOMException('The request was aborted', 'AbortError');
-            }
-            if (data === undefined) {
-                throw new Error('Empty response');
-            }
-            const blob = data instanceof Blob ? data : new Blob([data]);
-            return URL.createObjectURL(blob);
-        });
+    fetchContentAsBlobUrl(url, options) {
+        return this.fetchContentAsBlob(url, options).then(blob => URL.createObjectURL(blob));
     }
 
     /**
