@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import createReactClass from 'create-react-class';
-import Papa from '../../../../third-party/text/2.65.0/papaparse.min.js';
+import Papa from '../../../../third-party/text/3.167.0/papaparse.min.js';
 import Api from '../../../api';
 import BaseViewer from '../../BaseViewer';
 import CSVViewer from '../CSVViewer';

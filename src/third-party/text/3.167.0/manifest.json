@@ -1,0 +1,10 @@
+{
+    "name": "text",
+    "description": "Third-party static assets used for the Preview text viewers",
+    "version": "3.167.0",
+    "dependencies": {
+        "highlightjs": "9.18.1",
+        "papaparse": "5.7.2",
+        "remarkable": "2.0.1"
+    }
+}
