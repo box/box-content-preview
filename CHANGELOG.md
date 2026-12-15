@@ -1,3 +1,7 @@
+## 3.169.0 (2026-12-15)
+
+* fix(image): drop the held image when the same file loads again (#2027) ([881bd9d](https://github.com/box/box-content-preview/commit/881bd9d)), closes [#2027](https://github.com/box/box-content-preview/issues/2027)
+
 ## 3.168.0 (2026-12-15)
 
 * test(doc): cover the webp preload and pdf rep polling race (#2025) ([a5a4dba](https://github.com/box/box-content-preview/commit/a5a4dba)), closes [#2025](https://github.com/box/box-content-preview/issues/2025)
