@@ -31,6 +31,8 @@ Before writing any code, please file an issue stating the problem you want to so
 
 This will create your own copy of our repository.
 
+If you have write access to this repository, push your feature branch here instead of to a fork. The E2E tests need a repository secret that GitHub does not provide to pull requests from forks, so they only run for branches in this repository. For pull requests from forks, a maintainer can push the branch here to run the E2E tests before merging.
+
 ### Step 3: Add the upstream source
 
 The upstream source is the project under the Box organization on GitHub. To add an upstream source for this project, type:
