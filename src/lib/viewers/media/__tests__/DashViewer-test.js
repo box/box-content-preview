@@ -1470,6 +1470,46 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(dash.getRepStatus).toBeCalledWith(legacyFilmstrip);
         });
 
+        describe('when Preview asked for filmstrip_v2 but the viewer reads the legacy filmstrip, as for 360 video', () => {
+            beforeEach(() => {
+                dash.featureEnabled.mockImplementation(feature =>
+                    [
+                        'blueprintMigrationMediaControls.enabled',
+                        'useFilmstripV2.enabled',
+                        'videoPlayerV2.enabled',
+                    ].includes(feature),
+                );
+                dash.options.viewers = { Dash: { useReactControls: true } };
+                dash.isVideoControlsV2Enabled.mockReturnValue(false);
+            });
+
+            test('should load a legacy filmstrip that has converted', () => {
+                dash.loadFilmStrip();
+
+                expect(dash.getRepStatus).toBeCalledWith(legacyFilmstrip);
+                expect(dash.filmstripV2Loader).toBeUndefined();
+            });
+
+            test.each(['none', 'pending'])('should not start or wait on a legacy filmstrip that is %s', state => {
+                setLegacyState(state);
+
+                dash.loadFilmStrip();
+
+                expect(dash.getRepStatus).not.toBeCalled();
+                expect(stubs.fetchBlobUrl).not.toBeCalled();
+                expect(dash.filmstripInterval).toBeUndefined();
+            });
+        });
+
+        test('should still convert the legacy filmstrip when Preview did not ask for filmstrip_v2', () => {
+            dash.featureEnabled.mockReturnValue(false);
+            setLegacyState('none');
+
+            dash.loadFilmStrip();
+
+            expect(dash.getRepStatus).toBeCalledWith(expect.objectContaining({ representation: 'filmstrip' }));
+        });
+
         test('should destroy the loader with the viewer', async () => {
             dash.loadFilmStrip();
             await flushPromises();

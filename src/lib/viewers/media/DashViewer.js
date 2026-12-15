@@ -9,6 +9,7 @@ import {
     STATUS_SUCCESS,
     SUBTITLES_OFF,
     USE_FILMSTRIP_V2,
+    VIDEO_PLAYER_V2,
 } from '../../constants';
 import { ERROR_CODE, MEDIA_METRIC, MEDIA_METRIC_EVENTS, VIEWER_EVENT } from '../../events';
 import { getFeatureConfig } from '../../featureChecking';
@@ -1080,7 +1081,9 @@ class DashViewer extends VideoBaseViewer {
     }
 
     /**
-     * Loads the legacy filmstrip, polling its rep until it converts. A no-op once started.
+     * Loads the legacy filmstrip, polling its rep until it converts. A no-op once started. When Preview asked for
+     * filmstrip_v2, it only loads a legacy filmstrip that has already converted, so it never starts a legacy
+     * conversion.
      *
      * @private
      * @return {boolean} whether the filmstrip is loading
@@ -1090,6 +1093,10 @@ class DashViewer extends VideoBaseViewer {
         const filmstripInterval = filmstrip && filmstrip.metadata && filmstrip.metadata.interval;
 
         if (!(filmstripInterval > 0) || this.filmstripPromise) {
+            return false;
+        }
+
+        if (this.isFilmstripV2Requested() && getRepState(filmstrip) !== STATUS_SUCCESS) {
             return false;
         }
 
@@ -1145,6 +1152,23 @@ class DashViewer extends VideoBaseViewer {
             this.isBlueprintMediaControlsEnabled() &&
             this.useReactControls() &&
             this.isVideoControlsV2Enabled()
+        );
+    }
+
+    /**
+     * Whether Preview asked for filmstrip_v2, which also lists the legacy filmstrip. Matches
+     * Preview#isFilmstripV2Enabled, which picks the rep hints before it knows the viewer, so this can hold while
+     * isFilmstripV2Enabled doesn't, as for a Video360Viewer without the V2 controls.
+     *
+     * @private
+     * @return {boolean}
+     */
+    isFilmstripV2Requested() {
+        return (
+            this.featureEnabled(USE_FILMSTRIP_V2) &&
+            this.featureEnabled(VIDEO_PLAYER_V2) &&
+            this.isBlueprintMediaControlsEnabled() &&
+            !!getProp(this.options.viewers, 'Dash.useReactControls')
         );
     }
 
