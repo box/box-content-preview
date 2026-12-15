@@ -108,7 +108,8 @@ export const X_REP_HINT_DOC_THUMBNAIL = '[jpg?dimensions=1024x1024&paged=false]'
 export const X_REP_HINT_IMAGE = '[jpg?dimensions=2048x2048,png?dimensions=2048x2048]';
 export const X_REP_HINT_VIDEO_DASH = '[dash,mp4][filmstrip]';
 export const X_REP_HINT_VIDEO_DASH_EXTRACTED_TEXT = '[extracted_text]';
-export const X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2 = '[dash,mp4][filmstrip_v2]';
+// Lists the legacy filmstrip too, so a video converted before filmstrip_v2 can show it while v2 converts
+export const X_REP_HINT_VIDEO_DASH_FILMSTRIP_V2 = '[dash,mp4][filmstrip][filmstrip_v2]';
 export const X_REP_HINT_VIDEO_MP4 = '[mp4]';
 export const X_REP_HINT_WAVEFORM = '[waveform]';
 

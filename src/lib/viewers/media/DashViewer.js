@@ -4,6 +4,9 @@ import {
     AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES,
     MEDIA_STATIC_ASSETS_VERSION,
     PRELOAD_REP_NAME,
+    STATUS_NONE,
+    STATUS_PENDING,
+    STATUS_SUCCESS,
     SUBTITLES_OFF,
     USE_FILMSTRIP_V2,
 } from '../../constants';
@@ -59,6 +62,8 @@ const FILMSTRIP_V2_PRELOAD_BUFFER_S = 10;
 const FILMSTRIP_V2_FAST_BANDWIDTH_RATIO = 4;
 const FILMSTRIP_V2_FAST_PRELOAD_CONCURRENCY = 2;
 const FILMSTRIP_V2_PRELOAD_EVENTS = ['progress', 'seeked', 'seeking', 'timeupdate', 'waiting'];
+// Checks a filmstrip_v2 rep once, which starts a conversion that hasn't started, then stops polling
+const FILMSTRIP_V2_START_CONVERSION_BACKOFF = { maxWaitMs: 0 };
 
 class DashViewer extends VideoBaseViewer {
     /** @property {Object} - shakaExtern.TextDisplayer that displays auto-generated captions, if available */
@@ -90,6 +95,9 @@ class DashViewer extends VideoBaseViewer {
 
     /** @property {boolean} - Whether playback events are re-checking the filmstrip_v2 preload */
     isFilmstripV2PreloadBound = false;
+
+    /** @property {boolean} - Whether the legacy filmstrip replaced filmstrip_v2 for the rest of the session */
+    isLegacyFilmstripFallback = false;
 
     /** @property {number|undefined} - Width of the V2 scrubber in CSS pixels, once it has rendered */
     scrubberWidth;
@@ -1060,51 +1068,65 @@ class DashViewer extends VideoBaseViewer {
             return;
         }
 
-        const filmstrip = getRepresentation(this.options.file, 'filmstrip');
-        const filmstripInterval = filmstrip && filmstrip.metadata && filmstrip.metadata.interval;
-
-        if (filmstripInterval > 0 && !this.filmstripPromise) {
-            const useReactControls = this.useReactControls();
-            const url = this.createContentUrlV2(filmstrip.content.url_template);
-
-            this.filmstripInterval = filmstripInterval;
-            this.filmstripStatus = this.getRepStatus(filmstrip);
-            // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
-            this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
-            this.filmstripUrl = null;
-
-            this.filmstripPromise = this.filmstripStatus
-                .getPromise()
-                .then(() => this.fetchContentAsBlobUrl(url))
-                .then(filmstripUrl => {
-                    if (this.destroyed) {
-                        URL.revokeObjectURL(filmstripUrl);
-                        return;
-                    }
-                    this.filmstripUrl = filmstripUrl;
-                    this.initSeekPreview(filmstripUrl, filmstripInterval);
-                    if (useReactControls) {
-                        this.renderUI();
-                    } else {
-                        this.mediaControls.initFilmstrip(
-                            filmstripUrl,
-                            this.filmstripStatus,
-                            this.aspect,
-                            filmstripInterval,
-                        );
-                    }
-                })
-                // Filmstrip is a non-critical scrubbing-preview enhancement.
-                // Warn so prod 401s leave a breadcrumb in DevTools.
-                .catch(err => {
-                    console.warn('Filmstrip load failed', err); // eslint-disable-line no-console
-                });
-        }
+        this.loadLegacyFilmstrip();
     }
 
     /**
-     * Whether the V2 controls read thumbnails from filmstrip_v2. Preview requests only filmstrip_v2, not the
-     * legacy filmstrip, when this is on, so there is no fallback. Matches Preview#isFilmstripV2Enabled.
+     * Loads the legacy filmstrip, polling its rep until it converts. A no-op once started.
+     *
+     * @private
+     * @return {boolean} whether the filmstrip is loading
+     */
+    loadLegacyFilmstrip() {
+        const filmstrip = getRepresentation(this.options.file, 'filmstrip');
+        const filmstripInterval = filmstrip && filmstrip.metadata && filmstrip.metadata.interval;
+
+        if (!(filmstripInterval > 0) || this.filmstripPromise) {
+            return false;
+        }
+
+        const useReactControls = this.useReactControls();
+        const url = this.createContentUrlV2(filmstrip.content.url_template);
+
+        this.filmstripInterval = filmstripInterval;
+        this.filmstripStatus = this.getRepStatus(filmstrip);
+        // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
+        this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
+        this.filmstripUrl = null;
+
+        this.filmstripPromise = this.filmstripStatus
+            .getPromise()
+            .then(() => this.fetchContentAsBlobUrl(url))
+            .then(filmstripUrl => {
+                if (this.destroyed) {
+                    URL.revokeObjectURL(filmstripUrl);
+                    return;
+                }
+                this.filmstripUrl = filmstripUrl;
+                this.initSeekPreview(filmstripUrl, filmstripInterval);
+                if (useReactControls) {
+                    this.renderUI();
+                } else {
+                    this.mediaControls.initFilmstrip(
+                        filmstripUrl,
+                        this.filmstripStatus,
+                        this.aspect,
+                        filmstripInterval,
+                    );
+                }
+            })
+            // Filmstrip is a non-critical scrubbing-preview enhancement.
+            // Warn so prod 401s leave a breadcrumb in DevTools.
+            .catch(err => {
+                console.warn('Filmstrip load failed', err); // eslint-disable-line no-console
+            });
+
+        return true;
+    }
+
+    /**
+     * Whether the V2 controls read thumbnails from filmstrip_v2, falling back to an already converted legacy
+     * filmstrip until filmstrip_v2 is ready. Matches Preview#isFilmstripV2Enabled.
      *
      * @private
      * @return {boolean}
@@ -1127,7 +1149,7 @@ class DashViewer extends VideoBaseViewer {
      * @return {void}
      */
     loadFilmstripV2() {
-        if (this.filmstripV2Loader) {
+        if (this.filmstripV2Loader || this.isLegacyFilmstripFallback) {
             return;
         }
 
@@ -1136,6 +1158,13 @@ class DashViewer extends VideoBaseViewer {
 
         if (!template) {
             this.emitMetric(FILMSTRIP_V2_METRIC.unavailable, { reason: 'missing' });
+            this.fallBackToLegacyFilmstrip('missing');
+            return;
+        }
+
+        const state = filmstrip.status?.state;
+        if ([STATUS_NONE, STATUS_PENDING].includes(state) && this.fallBackToLegacyFilmstrip(state)) {
+            this.startFilmstripV2Conversion(filmstrip);
             return;
         }
 
@@ -1181,7 +1210,12 @@ class DashViewer extends VideoBaseViewer {
         this.filmstripPromise = loader
             .load()
             .then(manifest => {
-                if (!manifest || this.isDestroyed() || this.filmstripV2Loader !== loader) {
+                if (this.isDestroyed() || this.filmstripV2Loader !== loader) {
+                    return;
+                }
+
+                if (!manifest) {
+                    this.fallBackToLegacyFilmstrip(loader.unavailableReason);
                     return;
                 }
 
@@ -1193,6 +1227,49 @@ class DashViewer extends VideoBaseViewer {
             .catch(err => {
                 console.warn('FilmstripV2 load failed', err); // eslint-disable-line no-console
             });
+    }
+
+    /**
+     * Shows the legacy filmstrip for the rest of the session when filmstrip_v2 can't, so a video converted before
+     * filmstrip_v2 keeps its thumbnails while v2 converts. Only uses a legacy rep that has already converted, since
+     * polling it would start a conversion for a rep that filmstrip_v2 replaces.
+     *
+     * @private
+     * @param {string} reason - Why filmstrip_v2 can't be used
+     * @return {boolean} whether the legacy filmstrip is loading
+     */
+    fallBackToLegacyFilmstrip(reason) {
+        const filmstrip = getRepresentation(this.options.file, 'filmstrip');
+        if (filmstrip?.status?.state !== STATUS_SUCCESS) {
+            return false;
+        }
+
+        if (this.filmstripV2Loader) {
+            this.filmstripV2Loader.destroy();
+            this.filmstripV2Loader = undefined;
+            this.filmstripStatus.destroy();
+            this.filmstripPromise = undefined;
+        }
+
+        this.isLegacyFilmstripFallback = this.loadLegacyFilmstrip();
+        if (this.isLegacyFilmstripFallback) {
+            this.emitMetric(FILMSTRIP_V2_METRIC.legacyFallback, { reason });
+        }
+        return this.isLegacyFilmstripFallback;
+    }
+
+    /**
+     * Checks a filmstrip_v2 rep that hasn't converted, which starts its conversion for later previews without
+     * polling a rep this session won't use.
+     *
+     * @private
+     * @param {Object} filmstrip - filmstrip_v2 representation
+     * @return {void}
+     */
+    startFilmstripV2Conversion(filmstrip) {
+        const status = this.getRepStatus(filmstrip, { backoff: FILMSTRIP_V2_START_CONVERSION_BACKOFF });
+        status.removeListener('conversionpending', this.resetLoadTimeout);
+        status.getPromise().catch(() => {});
     }
 
     /**

@@ -1213,8 +1213,18 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
         });
 
+        const setLegacyState = state => {
+            dash.options.file.representations.entries = dash.options.file.representations.entries.map(entry =>
+                entry === legacyFilmstrip ? { ...legacyFilmstrip, status: { state } } : entry,
+            );
+        };
+        const setV2State = state => {
+            dash.options.file.representations.entries = dash.options.file.representations.entries.map(entry =>
+                entry === filmstripV2 ? { ...filmstripV2, status: { state } } : entry,
+            );
+        };
         const unavailableSetups = {
-            conversion_error: () => stubs.status.getPromise.mockReturnValue(Promise.reject(new Error('error'))),
+            conversion_error: () => stubs.status.getPromise.mockReturnValueOnce(Promise.reject(new Error('error'))),
             invalid_manifest: () => stubs.apiGet.mockResolvedValue({ ...manifest, version: 1 }),
             load_failed: () =>
                 stubs.apiGet.mockRejectedValue(Object.assign(new Error('Not Found'), { response: { status: 404 } })),
@@ -1224,9 +1234,10 @@ describe('lib/viewers/media/DashViewer', () => {
         };
 
         test.each(Object.keys(unavailableSetups))(
-            'should show no thumbnail and no legacy filmstrip when %s',
+            'should show no thumbnail when %s and the legacy filmstrip has not converted',
             async reason => {
                 unavailableSetups[reason]();
+                setLegacyState('pending');
                 dash.controls = { destroy: jest.fn(), render: jest.fn() };
                 stubs.renderUI.mockRestore();
 
@@ -1235,7 +1246,8 @@ describe('lib/viewers/media/DashViewer', () => {
                 dash.renderUI();
 
                 expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_unavailable', expect.objectContaining({ reason }));
-                expect(dash.getRepStatus).not.toBeCalledWith(legacyFilmstrip);
+                expect(dash.emitMetric).not.toBeCalledWith('filmstrip_v2_legacy_fallback', expect.anything());
+                expect(dash.getRepStatus).not.toBeCalledWith(expect.objectContaining({ representation: 'filmstrip' }));
                 expect(stubs.fetchBlobUrl).not.toBeCalled();
                 expect(dash.controls.render.mock.calls[0][0].props).toMatchObject({
                     filmstripInterval: undefined,
@@ -1244,6 +1256,83 @@ describe('lib/viewers/media/DashViewer', () => {
                 });
             },
         );
+
+        test.each(Object.keys(unavailableSetups))(
+            'should fall back to the converted legacy filmstrip when %s',
+            async reason => {
+                unavailableSetups[reason]();
+                stubs.fetchBlobUrl.mockResolvedValue('blob:legacy');
+                dash.controls = { destroy: jest.fn(), render: jest.fn() };
+                stubs.renderUI.mockRestore();
+
+                dash.loadFilmStrip();
+                await flushPromises();
+
+                expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_legacy_fallback', { reason });
+                expect(dash.getRepStatus).toBeCalledWith(legacyFilmstrip);
+                expect(stubs.fetchBlobUrl).toBeCalledTimes(1);
+                expect(dash.createContentUrlV2).toBeCalledWith(legacyFilmstrip.content.url_template);
+                expect(dash.filmstripV2Loader).toBeUndefined();
+                const { props } = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0];
+                expect(props).toMatchObject({
+                    filmstripInterval: 1,
+                    filmstripSheets: undefined,
+                    filmstripUrl: 'blob:legacy',
+                });
+            },
+        );
+
+        test.each(['none', 'pending'])(
+            'should show the converted legacy filmstrip and check filmstrip_v2 once when it is %s',
+            async state => {
+                setV2State(state);
+                stubs.fetchBlobUrl.mockResolvedValue('blob:legacy');
+
+                dash.loadFilmStrip();
+                await flushPromises();
+
+                expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_legacy_fallback', { reason: state });
+                expect(dash.getRepStatus).toBeCalledTimes(2);
+                expect(dash.getRepStatus).toBeCalledWith(legacyFilmstrip);
+                expect(dash.getRepStatus).toBeCalledWith(expect.objectContaining({ status: { state } }), {
+                    backoff: { maxWaitMs: 0 },
+                });
+                expect(stubs.status.removeListener).toBeCalledWith('conversionpending', dash.resetLoadTimeout);
+                expect(stubs.status.getPromise).toBeCalledTimes(2);
+                expect(dash.filmstripV2Loader).toBeUndefined();
+                expect(stubs.apiGet).not.toBeCalled();
+                expect(dash.filmstripUrl).toBe('blob:legacy');
+            },
+        );
+
+        test('should wait for filmstrip_v2 when neither filmstrip has converted', async () => {
+            setV2State('pending');
+            setLegacyState('pending');
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.getRepStatus).toBeCalledTimes(1);
+            expect(dash.getRepStatus).toBeCalledWith(expect.objectContaining({ representation: 'filmstrip_v2' }));
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+            expect(dash.emitMetric).not.toBeCalledWith('filmstrip_v2_legacy_fallback', expect.anything());
+        });
+
+        test('should keep the legacy filmstrip when a file info refresh shows filmstrip_v2 converted', async () => {
+            setV2State('pending');
+            stubs.fetchBlobUrl.mockResolvedValue('blob:legacy');
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.getRepStatus).toBeCalledTimes(2);
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            expect(stubs.apiGet).not.toBeCalled();
+            expect(dash.filmstripUrl).toBe('blob:legacy');
+        });
 
         test('should pass the loader to the controls once the manifest loads', async () => {
             dash.controls = { destroy: jest.fn(), render: jest.fn() };
