@@ -245,11 +245,15 @@ describe('lib/viewers/media/VideoSeekPreview', () => {
             y: 90,
         };
         let tile: FilmstripV2Tile | undefined;
-        let sheets: { getTile: jest.Mock; requestSheetAt: jest.Mock };
+        let sheets: { getTile: jest.Mock; isSheetUnavailableAt: jest.Mock; requestSheetAt: jest.Mock };
 
         beforeEach(() => {
             tile = undefined;
-            sheets = { getTile: jest.fn(() => tile), requestSheetAt: jest.fn() };
+            sheets = {
+                getTile: jest.fn(() => tile),
+                isSheetUnavailableAt: jest.fn(() => false),
+                requestSheetAt: jest.fn(),
+            };
             preview.setFilmstripSheets(sheets);
         });
 
