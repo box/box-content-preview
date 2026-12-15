@@ -3,6 +3,7 @@ import {
     holdImage,
     MAX_HOLD_MS,
     MOTION_MS,
+    RAPID_NAVIGATION_MS,
     releaseHeldImage,
     revealImage,
 } from '../imageNavigationTransition';
@@ -36,6 +37,7 @@ const flushDecode = async () => {
 
 describe('lib/viewers/image/imageNavigationTransition', () => {
     let hostEl;
+    let now = 0;
 
     const getOverlay = () => hostEl.querySelector('.bp-image-navigation-transition');
 
@@ -47,6 +49,9 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
 
     beforeEach(() => {
         jest.useFakeTimers();
+        // Each test starts long after the previous test's navigation.
+        now += 10 * RAPID_NAVIGATION_MS;
+        jest.spyOn(performance, 'now').mockImplementation(() => now);
         jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
         HTMLImageElement.prototype.decode = jest.fn().mockResolvedValue(undefined);
         window.matchMedia = jest.fn().mockReturnValue({ matches: false });
@@ -211,6 +216,37 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             expect(getOverlay()).toBeNull();
             expect(last.viewerEl.style.opacity).toBe('');
             expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/next');
+        });
+
+        test('should show the image at once when navigating again soon after an instant swap', () => {
+            hold('1');
+            holdImage({ fileId: '2', hostEl, ...createViewer({ src: 'blob:http://localhost/never-shown' }) });
+            const shown = createViewer({ src: 'blob:http://localhost/shown' });
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...shown });
+            now += RAPID_NAVIGATION_MS - 1;
+            holdImage({ fileId: '3', hostEl, ...shown });
+            const next = createViewer({ rect: NEXT_IMAGE });
+
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
+
+            expect(getOverlay()).toBeNull();
+            expect(next.viewerEl.style.opacity).toBe('');
+        });
+
+        test('should slide again after a pause in navigation', async () => {
+            hold('1');
+            holdImage({ fileId: '2', hostEl, ...createViewer({ src: 'blob:http://localhost/never-shown' }) });
+            const shown = createViewer({ src: 'blob:http://localhost/shown' });
+            revealImage({ collection: COLLECTION, fileId: '3', hostEl, ...shown });
+            now += RAPID_NAVIGATION_MS;
+            holdImage({ fileId: '3', hostEl, ...shown });
+            const next = createViewer({ rect: NEXT_IMAGE });
+
+            revealImage({ collection: COLLECTION, fileId: '2', hostEl, ...next });
+            await flushDecode();
+
+            expect(getOverlay()).not.toBeNull();
+            expect(next.viewerEl.style.opacity).toBe('0');
         });
 
         test('should not slide for a file outside the collection', async () => {
