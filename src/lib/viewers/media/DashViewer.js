@@ -1167,7 +1167,10 @@ class DashViewer extends VideoBaseViewer {
                 this.renderUI();
             },
             // Replaces the hover card's loading state for that sheet
-            onSheetUnavailable: () => this.renderUI(),
+            onSheetUnavailable: () => {
+                this.updateFilmstripV2Preload();
+                this.renderUI();
+            },
             preloadConcurrency,
             preloadMaxSheets,
             repReady: this.filmstripStatus.getPromise(),
