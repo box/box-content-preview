@@ -12,7 +12,7 @@ import Cache from './Cache';
 import { ComparisonBannerRoot } from './ComparisonBanner';
 import PreviewError from './PreviewError';
 import PreviewErrorViewer from './viewers/error/PreviewErrorViewer';
-import { releaseHeldImage } from './viewers/image/imageNavigationTransition';
+import { dropHeldImage, releaseHeldImage } from './viewers/image/imageNavigationTransition';
 import PreviewPerf from './PreviewPerf';
 import PreviewUI from './PreviewUI';
 import getTokens from './tokens';
@@ -951,6 +951,8 @@ class Preview extends EventEmitter {
                 'File is not a well-formed Box File object. See FILE_FIELDS in file.js for a list of required fields.',
             );
         }
+
+        dropHeldImage(this.file.id);
 
         // Start the preview load and render timers when the user starts to perceive preview's load
         Timer.start(Timer.createTag(this.file.id, LOAD_METRIC.previewLoadTime));

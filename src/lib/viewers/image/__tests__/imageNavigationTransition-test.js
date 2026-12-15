@@ -1,4 +1,11 @@
-import { holdImage, MAX_HOLD_MS, MOTION_MS, releaseHeldImage, revealImage } from '../imageNavigationTransition';
+import {
+    dropHeldImage,
+    holdImage,
+    MAX_HOLD_MS,
+    MOTION_MS,
+    releaseHeldImage,
+    revealImage,
+} from '../imageNavigationTransition';
 
 const VIEWER = { height: 800, left: 0, top: 0, width: 1000 };
 const IMAGE = { height: 600, left: 200, top: 100, width: 600 };
@@ -260,6 +267,29 @@ describe('lib/viewers/image/imageNavigationTransition', () => {
             jest.advanceTimersByTime(MOTION_MS);
 
             expect(getOverlay()).toBeNull();
+        });
+    });
+
+    describe('dropHeldImage()', () => {
+        test('should remove the held image at once when the same file loads again', () => {
+            hold('1');
+
+            dropHeldImage('1');
+
+            expect(getOverlay()).toBeNull();
+            expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/image');
+
+            const { isHeld } = hold('2');
+            expect(isHeld).toBe(true);
+        });
+
+        test('should keep the held image for another file', () => {
+            const { previous } = hold('1');
+
+            dropHeldImage('2');
+
+            expect(previous.imageEl.parentElement).toBe(getOverlay());
+            expect(previous.imageEl.style.opacity).toBe('1');
         });
     });
 });

@@ -30,7 +30,7 @@ import {
 } from '../events';
 import PageTracker from '../PageTracker';
 import { isFeatureEnabled } from '../featureChecking';
-import { releaseHeldImage } from '../viewers/image/imageNavigationTransition';
+import { dropHeldImage, releaseHeldImage } from '../viewers/image/imageNavigationTransition';
 
 function flushPromises() {
     return new Promise(resolve => {
@@ -1458,6 +1458,11 @@ describe('lib/Preview', () => {
         test('should cleanup any existing viewer', () => {
             preview.load('0');
             expect(stubs.destroy).toHaveBeenCalled();
+        });
+
+        test('should drop an image held for the same file', () => {
+            preview.load('0');
+            expect(dropHeldImage).toHaveBeenCalledWith('0');
         });
 
         test('should set the preview to open, and initialize the performance logger', () => {
