@@ -7,8 +7,7 @@ import './CSV.scss';
 
 const PAPAPARSE_JS = `third-party/text/${TEXT_STATIC_ASSETS_VERSION}/papaparse.min.js`;
 
-const npmBoxCSV =
-    typeof __BCP_NPM_BUILD__ !== 'undefined' && __BCP_NPM_BUILD__ ? require('./BoxCSV').default : null;
+const npmBoxCSV = typeof __BCP_NPM_BUILD__ !== 'undefined' && __BCP_NPM_BUILD__ ? require('./BoxCSV').default : null;
 
 function viewerScripts() {
     return isNpmBuild() ? [PAPAPARSE_JS] : [PAPAPARSE_JS, 'csv.js'];
@@ -23,6 +22,29 @@ const ERROR_PRIORITY = {
     [PAPAPARSE_ERROR_TYPES.QUOTES]: 1,
     [PAPAPARSE_ERROR_TYPES.FIELD_MISMATCH]: 2,
 };
+const LINE_BREAK_BYTES = [0x0a, 0x0d];
+const TRAILING_BYTES_TO_CHECK = 64;
+
+/**
+ * Removes line breaks from the end of the content. Papa Parse adds an empty row after a final line break and
+ * counts it when guessing the delimiter, which can pick the wrong delimiter for short files.
+ *
+ * @param {Blob} blob - CSV content
+ * @return {Promise<Blob>} CSV content without trailing line breaks
+ */
+export function trimTrailingLineBreaks(blob) {
+    return blob
+        .slice(-TRAILING_BYTES_TO_CHECK)
+        .arrayBuffer()
+        .then(buffer => {
+            const tail = new Uint8Array(buffer);
+            let lineBreakCount = 0;
+            while (lineBreakCount < tail.length && LINE_BREAK_BYTES.includes(tail[tail.length - 1 - lineBreakCount])) {
+                lineBreakCount += 1;
+            }
+            return lineBreakCount ? blob.slice(0, blob.size - lineBreakCount, blob.type) : blob;
+        });
+}
 
 class CSVViewer extends TextBaseViewer {
     /**
@@ -91,10 +113,12 @@ class CSVViewer extends TextBaseViewer {
                 };
 
                 const contentUrl = this.createContentUrlV2(template);
-                return this.fetchContentAsBlobUrl(contentUrl).then(blobUrl => {
-                    this.blobUrl = blobUrl;
-                    parseCSV(blobUrl);
-                });
+                return this.fetchContentAsBlob(contentUrl)
+                    .then(trimTrailingLineBreaks)
+                    .then(blob => {
+                        this.blobUrl = URL.createObjectURL(blob);
+                        parseCSV(this.blobUrl);
+                    });
             })
             .catch(this.handleAssetError);
     }

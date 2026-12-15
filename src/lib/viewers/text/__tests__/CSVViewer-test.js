@@ -3,7 +3,7 @@ import createReactClass from 'create-react-class';
 import Papa from '../../../../third-party/text/3.167.0/papaparse.min.js';
 import Api from '../../../api';
 import BaseViewer from '../../BaseViewer';
-import CSVViewer from '../CSVViewer';
+import CSVViewer, { trimTrailingLineBreaks } from '../CSVViewer';
 import TextBaseViewer from '../TextBaseViewer';
 import { TEXT_STATIC_ASSETS_VERSION } from '../../../constants';
 import { VIEWER_EVENT } from '../../../events';
@@ -17,11 +17,31 @@ jest.mock('react-dom/client', () => ({
     createRoot: jest.fn(),
 }));
 
+const readBlob = (blob, method) =>
+    new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader[method](blob);
+    });
+
 describe('lib/viewers/text/CSVViewer', () => {
     const setupFunc = BaseViewer.prototype.setup;
+    const hasNativeArrayBuffer = typeof Blob.prototype.arrayBuffer === 'function';
 
     beforeAll(() => {
         global.Papa = Papa;
+        // jsdom's Blob has no arrayBuffer()
+        if (!hasNativeArrayBuffer) {
+            Blob.prototype.arrayBuffer = function arrayBuffer() {
+                return readBlob(this, 'readAsArrayBuffer');
+            };
+        }
+    });
+
+    afterAll(() => {
+        if (!hasNativeArrayBuffer) {
+            delete Blob.prototype.arrayBuffer;
+        }
     });
 
     beforeEach(() => {
@@ -128,7 +148,8 @@ describe('lib/viewers/text/CSVViewer', () => {
 
             const blobUrl = 'blob:csv';
             jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('csvUrl');
-            jest.spyOn(csv, 'fetchContentAsBlobUrl').mockResolvedValue(blobUrl);
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n']));
+            URL.createObjectURL.mockReturnValue(blobUrl);
 
             return csv.load().then(() => {
                 expect(window.Papa.parse).toBeCalledWith(
@@ -150,7 +171,8 @@ describe('lib/viewers/text/CSVViewer', () => {
             csv.options.sharedLink = 'sharedLink';
             csv.options.sharedLinkPassword = 'sharedLinkPassword';
             jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('csvUrl');
-            jest.spyOn(csv, 'fetchContentAsBlobUrl').mockResolvedValue('blob:csv');
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n']));
+            URL.createObjectURL.mockReturnValue('blob:csv');
             jest.spyOn(csv, 'startLoadTimer');
 
             return csv.load().then(() => {
@@ -158,17 +180,21 @@ describe('lib/viewers/text/CSVViewer', () => {
             });
         });
 
-        test('should use fetchContentAsBlobUrl and pass blob URL to PapaParse', () => {
+        test('should fetch the content, trim trailing line breaks, and pass a blob URL to PapaParse', () => {
             Object.defineProperty(TextBaseViewer.prototype, 'load', { value: jest.fn() });
             const contentUrl = 'someContentUrl';
             const blobUrl = 'blob:http://localhost/abc123';
 
             jest.spyOn(csv, 'createContentUrlV2').mockReturnValue(contentUrl);
-            jest.spyOn(csv, 'fetchContentAsBlobUrl').mockResolvedValue(blobUrl);
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n1,2\r\n'], { type: 'text/csv' }));
+            URL.createObjectURL.mockReturnValue(blobUrl);
 
-            return csv.load().then(() => {
+            return csv.load().then(async () => {
                 expect(csv.createContentUrlV2).toBeCalled();
-                expect(csv.fetchContentAsBlobUrl).toBeCalledWith(contentUrl);
+                expect(csv.fetchContentAsBlob).toBeCalledWith(contentUrl);
+                const parsedBlob = URL.createObjectURL.mock.calls[0][0];
+                expect(await readBlob(parsedBlob, 'readAsText')).toBe('a,b\n1,2');
+                expect(parsedBlob.type).toBe('text/csv');
                 expect(csv.blobUrl).toBe(blobUrl);
                 expect(window.Papa.parse).toBeCalledWith(
                     blobUrl,
@@ -181,6 +207,54 @@ describe('lib/viewers/text/CSVViewer', () => {
                 );
             });
         });
+    });
+
+    describe('trimTrailingLineBreaks()', () => {
+        test.each`
+            name                                     | content               | expected
+            ${'a final LF'}                          | ${'a,b\n1,2\n'}       | ${'a,b\n1,2'}
+            ${'a final CRLF'}                        | ${'a,b\r\n1,2\r\n'}   | ${'a,b\r\n1,2'}
+            ${'several final line breaks'}           | ${'a,b\n1,2\n\n\r\n'} | ${'a,b\n1,2'}
+            ${'nothing when there is no line break'} | ${'a,b\n1,2'}         | ${'a,b\n1,2'}
+            ${'content that is only line breaks'}    | ${'\n\n'}             | ${''}
+            ${'nothing from empty content'}          | ${''}                 | ${''}
+        `('should trim $name', async ({ content, expected }) => {
+            const trimmed = await trimTrailingLineBreaks(new Blob([content]));
+
+            expect(await readBlob(trimmed, 'readAsText')).toBe(expected);
+        });
+
+        test('should return the same blob when there is nothing to trim', async () => {
+            const blob = new Blob(['a,b\n1,2']);
+
+            expect(await trimTrailingLineBreaks(blob)).toBe(blob);
+        });
+
+        test('should only check the end of large content', async () => {
+            const body = 'a,b\n'.repeat(10000);
+            const trimmed = await trimTrailingLineBreaks(new Blob([body]));
+
+            expect(trimmed.size).toBe(body.length - 1);
+        });
+
+        test.each`
+            name                                 | rows
+            ${'semicolons in every row'}         | ${['id,name,status,notes;owner;team', '1,Alice,open,follow up;Sam;QA']}
+            ${'quoted semicolons in each value'} | ${['id,note', '1,"a;b;c"', '2,"d;e;f"']}
+        `(
+            'should keep the comma delimiter for $name whether or not the file ends with a line break',
+            async ({ rows }) => {
+                const delimiters = await Promise.all(
+                    ['', '\n', '\r\n'].map(async ending => {
+                        const content = rows.join(ending || '\n') + ending;
+                        const trimmed = await trimTrailingLineBreaks(new Blob([content]));
+                        return Papa.parse(await readBlob(trimmed, 'readAsText')).meta.delimiter;
+                    }),
+                );
+
+                expect(delimiters).toEqual([',', ',', ',']);
+            },
+        );
     });
 
     describe('prefetch()', () => {
