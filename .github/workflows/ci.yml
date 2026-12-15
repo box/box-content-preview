@@ -73,6 +73,8 @@ jobs:
 
     e2e-tests:
         name: E2E Tests
+        # Repository secrets are not available to pull requests from forks, so E2E only runs for upstream branches.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
@@ -87,6 +89,8 @@ jobs:
                   key: cypress-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
             - run: yarn install --frozen-lockfile
             - run: yarn test:e2e
+              env:
+                  CYPRESS_ACCESS_TOKEN: ${{ secrets.BOX_E2E_ACCESS_TOKEN }}
             - uses: actions/upload-artifact@v4
               if: failure()
               with:
@@ -101,5 +105,8 @@ jobs:
         needs: [lint, unit-tests, build, e2e-tests]
         runs-on: ubuntu-latest
         steps:
-            - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+            - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+              run: exit 1
+            # E2E is skipped on pull requests from forks. Every other job must run.
+            - if: needs.lint.result == 'skipped' || needs.unit-tests.result == 'skipped' || needs.build.result == 'skipped'
               run: exit 1

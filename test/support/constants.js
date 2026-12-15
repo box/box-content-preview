@@ -1,6 +1,5 @@
 Cypress.env({
-    // NOTE: The token used is a readonly token accessing public data in a demo enterprise. DO NOT PUT A WRITE TOKEN
-    ACCESS_TOKEN: 'P1n3ID8nYMxHRWvenDatQ9k6JKzWzYrz',
+    // ACCESS_TOKEN is read from the CYPRESS_ACCESS_TOKEN environment variable. See test/README.md.
     FILE_ID_ARCHIVE: '589625563707',
     FILE_ID_ARCHIVE_LARGE: '611800378713',
     FILE_ID_BAD: '433514141824',
