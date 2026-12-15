@@ -225,3 +225,16 @@ export function releaseHeldImage() {
         fadeAlone(held);
     }
 }
+
+/**
+ * Removes the held image without animating when the same file loads again, as when version
+ * comparison opens: the destroyed viewer held the image for navigation that never comes.
+ *
+ * @param {string} fileId - ID of the file that is loading
+ * @return {void}
+ */
+export function dropHeldImage(fileId) {
+    if (held && held.fileId === fileId) {
+        finish(held);
+    }
+}
