@@ -1,9 +1,12 @@
 import { CLASS_IMAGE_NAVIGATION_TRANSITION, CLASS_INVISIBLE } from '../../constants';
+import { getCurrentTimeMs } from '../../util';
 
 // How long the held image waits for the next image viewer before it fades out alone.
 export const MAX_HOLD_MS = 500;
 export const FADE_MS = 100;
 export const MOTION_MS = 140;
+// A navigation this soon after the previous one is rapid, even when the previous image was swapped in at once.
+export const RAPID_NAVIGATION_MS = 300;
 // Share of the viewer width each image travels.
 const TRAVEL_RATIO = 0.15;
 const EASING = 'cubic-bezier(0.23, 1, 0.32, 1)';
@@ -16,6 +19,7 @@ const IMAGE_TRANSITION = `opacity ${FADE_MS}ms ${EASING}, transform ${MOTION_MS}
  * @type {Object|null}
  */
 let held = null;
+let lastHoldAt = -Infinity;
 
 const toBox = ({ height, left, top, width }) => ({ height, left, top, width });
 
@@ -88,6 +92,10 @@ const fadeAlone = transition => {
  * @return {boolean}
  */
 export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl }) {
+    const now = getCurrentTimeMs();
+    const isSoonAfterLast = now - lastHoldAt < RAPID_NAVIGATION_MS;
+    lastHoldAt = now;
+
     // During rapid navigation the next viewer may not have shown its image yet: keep the one on screen.
     if (held && held.hostEl === hostEl && !held.incoming && !held.isFading) {
         clearTimeout(held.timeout);
@@ -130,7 +138,7 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
         fileId,
         hostEl,
         isFading: false,
-        isRapid: isInterrupting,
+        isRapid: isInterrupting || isSoonAfterLast,
         outgoing: imageEl,
         overlay,
         timeout: 0,
@@ -144,9 +152,10 @@ export function holdImage({ fileId, hostEl, imageEl, isRotated = false, viewerEl
 /**
  * Slides the held image out and a loaded image viewer's image in, while the overlay reshapes from
  * one image's box to the other's. Dissolves without sliding with reduced motion or for a file outside
- * the collection. After rapid navigation (navigating again before the next image shows or while it
- * comes in), removes the held image without animating. Does nothing when no image is held in
- * `hostEl`, so a preview never animates in from another preview's image, as in version comparison.
+ * the collection. After rapid navigation (navigating again before the next image shows, while it
+ * comes in, or within `RAPID_NAVIGATION_MS` of the previous navigation), removes the held image
+ * without animating. Does nothing when no image is held in `hostEl`, so a preview never animates in
+ * from another preview's image, as in version comparison.
  *
  * @param {Object} options
  * @param {string[]} options.collection - File IDs the user navigates through
