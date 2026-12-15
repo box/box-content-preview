@@ -4,8 +4,8 @@ import { CLASS_IMAGE_NAVIGATION_TRANSITION, CLASS_INVISIBLE } from '../../consta
 export const MAX_HOLD_MS = 500;
 export const FADE_MS = 100;
 export const MOTION_MS = 140;
-// A navigation this soon after the previous one is rapid, even when the previous transition has ended.
-export const RAPID_NAVIGATION_MS = MOTION_MS;
+// A navigation this soon after the previous one is rapid, even when the previous image was swapped in at once.
+export const RAPID_NAVIGATION_MS = 300;
 // Share of the viewer width each image travels.
 const TRAVEL_RATIO = 0.15;
 const EASING = 'cubic-bezier(0.23, 1, 0.32, 1)';
