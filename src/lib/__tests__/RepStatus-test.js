@@ -519,32 +519,6 @@ describe('lib/RepStatus', () => {
                     expect.objectContaining({ code: ERROR_CODE.CONVERSION_TRY_AGAIN_LATER }),
                 );
             });
-
-            test('should check a none status once and stop when the hard limit is zero', () => {
-                repStatus.backoff = { maxWaitMs: 0 };
-                const rejectStub = jest.spyOn(repStatus, 'reject').mockImplementation();
-
-                repStatus.representation.status.state = 'none';
-                repStatus.handleResponse();
-                expect(rejectStub).not.toBeCalled();
-
-                repStatus.representation.status.state = 'pending';
-                repStatus.handleResponse();
-
-                expect(getPollDelays(stubs.setTimeout)).toEqual([0]);
-                expect(rejectStub).toBeCalledTimes(1);
-            });
-
-            test('should not check a pending status when the hard limit is zero', () => {
-                repStatus.backoff = { maxWaitMs: 0 };
-                repStatus.representation.status.state = 'pending';
-                const rejectStub = jest.spyOn(repStatus, 'reject').mockImplementation();
-
-                repStatus.handleResponse();
-
-                expect(stubs.setTimeout).not.toBeCalled();
-                expect(rejectStub).toBeCalledTimes(1);
-            });
         });
 
         test('should stop a convert time Timer on success converting', () => {

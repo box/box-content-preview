@@ -17,7 +17,7 @@ import getLanguageName from '../../lang';
 import PreviewError from '../../PreviewError';
 
 import Timer from '../../Timer';
-import { appendQueryParams, getProp } from '../../util';
+import { appendAuthParamsV2, appendQueryParams, getProp } from '../../util';
 import './Dash.scss';
 import { getVideoFps, isFpsAvailable } from './videoFps';
 import { Guide } from '../controls/media/MediaSettingsMenuGuides';
@@ -62,8 +62,16 @@ const FILMSTRIP_V2_PRELOAD_BUFFER_S = 10;
 const FILMSTRIP_V2_FAST_BANDWIDTH_RATIO = 4;
 const FILMSTRIP_V2_FAST_PRELOAD_CONCURRENCY = 2;
 const FILMSTRIP_V2_PRELOAD_EVENTS = ['progress', 'seeked', 'seeking', 'timeupdate', 'waiting'];
-// Checks a filmstrip_v2 rep once, which starts a conversion that hasn't started, then stops polling
-const FILMSTRIP_V2_START_CONVERSION_BACKOFF = { maxWaitMs: 0 };
+
+/**
+ * Reads a representation's status state the way RepStatus.getStatus does, without throwing when it has neither
+ * status nor temp_status
+ *
+ * @param {Object} [representation] - Representation object
+ * @return {string|undefined} status state
+ */
+const getRepState = representation =>
+    typeof representation?.status === 'object' ? representation.status?.state : representation?.temp_status?.state;
 
 class DashViewer extends VideoBaseViewer {
     /** @property {Object} - shakaExtern.TextDisplayer that displays auto-generated captions, if available */
@@ -1162,9 +1170,11 @@ class DashViewer extends VideoBaseViewer {
             return;
         }
 
-        const state = filmstrip.status?.state;
+        const state = getRepState(filmstrip);
         if ([STATUS_NONE, STATUS_PENDING].includes(state) && this.fallBackToLegacyFilmstrip(state)) {
-            this.startFilmstripV2Conversion(filmstrip);
+            if (state === STATUS_NONE) {
+                this.startFilmstripV2Conversion(filmstrip);
+            }
             return;
         }
 
@@ -1240,7 +1250,7 @@ class DashViewer extends VideoBaseViewer {
      */
     fallBackToLegacyFilmstrip(reason) {
         const filmstrip = getRepresentation(this.options.file, 'filmstrip');
-        if (filmstrip?.status?.state !== STATUS_SUCCESS) {
+        if (getRepState(filmstrip) !== STATUS_SUCCESS) {
             return false;
         }
 
@@ -1259,17 +1269,23 @@ class DashViewer extends VideoBaseViewer {
     }
 
     /**
-     * Checks a filmstrip_v2 rep that hasn't converted, which starts its conversion for later previews without
-     * polling a rep this session won't use.
+     * Requests the status of a filmstrip_v2 rep that hasn't started converting, which starts its conversion for
+     * later previews. Makes one request instead of polling a rep this session won't use.
      *
      * @private
      * @param {Object} filmstrip - filmstrip_v2 representation
      * @return {void}
      */
     startFilmstripV2Conversion(filmstrip) {
-        const status = this.getRepStatus(filmstrip, { backoff: FILMSTRIP_V2_START_CONVERSION_BACKOFF });
-        status.removeListener('conversionpending', this.resetLoadTimeout);
-        status.getPromise().catch(() => {});
+        const url = filmstrip.info?.url;
+        if (!url) {
+            return;
+        }
+
+        const { sharedLink, sharedLinkPassword } = this.options;
+        this.api
+            .get(appendAuthParamsV2(url, sharedLink, sharedLinkPassword), { headers: this.appendAuthHeader() })
+            .catch(() => {});
     }
 
     /**

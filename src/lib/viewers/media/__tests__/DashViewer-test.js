@@ -1133,6 +1133,7 @@ describe('lib/viewers/media/DashViewer', () => {
         const filmstripV2 = {
             representation: 'filmstrip_v2',
             content: { url_template: 'https://api.box.com/filmstrip_v2/{+asset_path}' },
+            info: { url: 'https://api.box.com/info/filmstrip_v2' },
             status: { state: 'success' },
         };
         const legacyFilmstrip = {
@@ -1282,9 +1283,13 @@ describe('lib/viewers/media/DashViewer', () => {
             },
         );
 
-        test.each(['none', 'pending'])(
-            'should show the converted legacy filmstrip and check filmstrip_v2 once when it is %s',
-            async state => {
+        test.each`
+            state        | statusRequests
+            ${'none'}    | ${1}
+            ${'pending'} | ${0}
+        `(
+            'should show the converted legacy filmstrip when filmstrip_v2 is $state',
+            async ({ state, statusRequests }) => {
                 setV2State(state);
                 stubs.fetchBlobUrl.mockResolvedValue('blob:legacy');
 
@@ -1292,18 +1297,41 @@ describe('lib/viewers/media/DashViewer', () => {
                 await flushPromises();
 
                 expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_legacy_fallback', { reason: state });
-                expect(dash.getRepStatus).toBeCalledTimes(2);
+                expect(dash.getRepStatus).toBeCalledTimes(1);
                 expect(dash.getRepStatus).toBeCalledWith(legacyFilmstrip);
-                expect(dash.getRepStatus).toBeCalledWith(expect.objectContaining({ status: { state } }), {
-                    backoff: { maxWaitMs: 0 },
-                });
-                expect(stubs.status.removeListener).toBeCalledWith('conversionpending', dash.resetLoadTimeout);
-                expect(stubs.status.getPromise).toBeCalledTimes(2);
+                expect(stubs.apiGet).toBeCalledTimes(statusRequests);
                 expect(dash.filmstripV2Loader).toBeUndefined();
-                expect(stubs.apiGet).not.toBeCalled();
                 expect(dash.filmstripUrl).toBe('blob:legacy');
             },
         );
+
+        test('should request the status of a filmstrip_v2 that has not started converting with auth', async () => {
+            setV2State('none');
+            dash.options.sharedLink = 'https://app.box.com/s/abc';
+            dash.options.token = 'token';
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(stubs.apiGet).toBeCalledWith(
+                expect.stringMatching(/^https:\/\/api\.box\.com\/info\/filmstrip_v2\?shared_link=https/),
+                { headers: expect.objectContaining({ Authorization: 'Bearer token' }) },
+            );
+        });
+
+        test('should read filmstrip states reported in temp_status', async () => {
+            dash.options.file.representations.entries = [
+                { representation: 'dash' },
+                { ...legacyFilmstrip, status: undefined, temp_status: { state: 'success' } },
+                { ...filmstripV2, status: undefined, temp_status: { state: 'pending' } },
+            ];
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.emitMetric).toBeCalledWith('filmstrip_v2_legacy_fallback', { reason: 'pending' });
+            expect(dash.filmstripV2Loader).toBeUndefined();
+        });
 
         test('should wait for filmstrip_v2 when neither filmstrip has converted', async () => {
             setV2State('pending');
@@ -1328,7 +1356,7 @@ describe('lib/viewers/media/DashViewer', () => {
             dash.loadFilmStrip();
             await flushPromises();
 
-            expect(dash.getRepStatus).toBeCalledTimes(2);
+            expect(dash.getRepStatus).toBeCalledTimes(1);
             expect(dash.filmstripV2Loader).toBeUndefined();
             expect(stubs.apiGet).not.toBeCalled();
             expect(dash.filmstripUrl).toBe('blob:legacy');
