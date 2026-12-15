@@ -1,3 +1,7 @@
+## 3.168.0 (2026-12-15)
+
+* test(doc): cover the webp preload and pdf rep polling race (#2025) ([a5a4dba](https://github.com/box/box-content-preview/commit/a5a4dba)), closes [#2025](https://github.com/box/box-content-preview/issues/2025)
+
 ## 3.167.0 (2026-12-14)
 
 * feat(doc): block PDF reset-form buttons and pass hotkeys from fields (#2024) ([6b81a84](https://github.com/box/box-content-preview/commit/6b81a84)), closes [#2024](https://github.com/box/box-content-preview/issues/2024)
