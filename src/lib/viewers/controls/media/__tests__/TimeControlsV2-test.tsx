@@ -49,7 +49,7 @@ describe('TimeControlsV2', () => {
         });
 
         test('should show the filmstrip for filmstrip_v2 sheets without a legacy interval', () => {
-            const filmstripSheets = { getTile: jest.fn(), requestSheetAt: jest.fn() };
+            const filmstripSheets = { getTile: jest.fn(), isSheetUnavailableAt: jest.fn(), requestSheetAt: jest.fn() };
             render(<TimeControlsV2 {...defaultProps} filmstripSheets={filmstripSheets} />);
 
             expect(screen.getByTestId('bp-FilmstripV2')).toBeInTheDocument();
