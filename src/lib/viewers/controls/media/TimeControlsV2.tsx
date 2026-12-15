@@ -227,14 +227,38 @@ export default function TimeControlsV2({
         [commentMarkers, durationValue, hasCommentRanges, selectedId],
     );
 
+    const readOnlyRangeEndMs = showRange && isRangeReadOnly && isRangeOpen ? commentRange?.endMs : null;
+    const readOnlyRangeStartMs = readOnlyRangeEndMs != null ? commentRange?.startMs : null;
+
     const trackMask = React.useMemo(() => {
-        if (durationValue <= 0 || clusters.length === 0) return undefined;
+        if (durationValue <= 0) return undefined;
+
+        const toSpan = (startSec: number, endSec: number): { leftPercent: number; rightPercent: number } => ({
+            leftPercent: getPercent(startSec, durationValue),
+            rightPercent: Math.min(getPercent(endSec, durationValue), 100),
+        });
+        // A ranged comment's start tick is hidden, so its range alone sets the gap.
+        const tickClusters = hasCommentRanges
+            ? clusters.filter(({ markers }) => {
+                  const [{ endTime, time }] = markers;
+                  return markers.length > 1 || endTime == null || endTime <= time;
+              })
+            : clusters;
+        const spans = [
+            ...tickClusters.map(({ leftPercent, rightPercent }) => ({ leftPercent, rightPercent })),
+            ...ghostRanges.map(({ endTime = 0, time }) => toSpan(time, endTime)),
+        ];
+        if (readOnlyRangeStartMs != null && readOnlyRangeEndMs != null) {
+            spans.push(toSpan(readOnlyRangeStartMs / 1000, readOnlyRangeEndMs / 1000));
+        }
+        if (spans.length === 0) return undefined;
 
         const HALF_GAP = 2;
         const stops: string[] = [];
 
         stops.push('black 0%');
-        clusters.forEach(({ leftPercent, rightPercent }) => {
+        spans.sort((a, b) => a.leftPercent - b.leftPercent);
+        spans.forEach(({ leftPercent, rightPercent }) => {
             const isRange = leftPercent !== rightPercent;
             const leftPad = isRange ? HALF_GAP + 1 : HALF_GAP;
             const rightPad = isRange ? HALF_GAP + 1 : HALF_GAP;
@@ -246,7 +270,7 @@ export default function TimeControlsV2({
         stops.push('black 100%');
 
         return `linear-gradient(to right, ${stops.join(', ')})`;
-    }, [durationValue, clusters]);
+    }, [clusters, durationValue, ghostRanges, hasCommentRanges, readOnlyRangeEndMs, readOnlyRangeStartMs]);
 
     const handleMouseMove = (newTime: number, newPosition: number, width: number): void => {
         setHoverPosition(newPosition);
@@ -324,7 +348,7 @@ export default function TimeControlsV2({
                                 'bp-TimeControlsV2-ghostRange--hover': id === hoveredMarkerId,
                             })}
                             data-testid="bp-time-controls-ghost-range"
-                            style={{ left: `${left}%`, width: `${right - left}%` }}
+                            style={{ left: `${left}%`, width: `calc(${right - left}% + 4px)` }}
                         />
                     );
                 })}

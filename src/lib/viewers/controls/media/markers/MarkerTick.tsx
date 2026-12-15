@@ -1,4 +1,5 @@
 import React from 'react';
+import classNames from 'classnames';
 import MarkerAvatar from './MarkerAvatar';
 import MarkerAvatarStack from './MarkerAvatarStack';
 import onMarkerGroupTickClick from './helpers/onMarkerGroupTickClick';
@@ -14,9 +15,13 @@ export type Props = {
 export default function MarkerTick({ markers, onMarkerClick, position, selectedId }: Props): JSX.Element {
     const isGroup = markers.length > 1;
     const isSelected = !isGroup && markers[0].id === selectedId;
-    const className = `bp-TimeControlsV2-marker${isGroup ? ' bp-TimeControlsV2-marker--group' : ''}${
-        isSelected ? ' bp-TimeControlsV2-marker--selected' : ''
-    }`;
+    const { endTime, time } = markers[0];
+    const isRange = !isGroup && endTime != null && endTime > time;
+    const className = classNames('bp-TimeControlsV2-marker', {
+        'bp-TimeControlsV2-marker--group': isGroup,
+        'bp-TimeControlsV2-marker--range': isRange,
+        'bp-TimeControlsV2-marker--selected': isSelected,
+    });
     const style = { left: `${position}%` };
 
     if (isGroup) {

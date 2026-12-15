@@ -4,6 +4,18 @@
 $bp-MediaControl-height: 40px;
 $bp-MediaControl-width: 36px;
 
+// Comment cluster bar on the scrubber, shared by marker clusters and read-only comment ranges.
+$bp-MarkerCluster-height: 8px;
+$bp-MarkerCluster-height-expanded: 10px;
+$bp-MarkerCluster-overhang: 2px;
+$bp-MarkerCluster-border-width: 1px;
+
+@mixin bp-MarkerClusterBar {
+    border: $bp-MarkerCluster-border-width solid $white;
+    border-radius: 2px;
+    background: rgb(255 255 255 / 70%);
+}
+
 @mixin bp-MediaButton {
     @include bp-Control($width: $bp-MediaControl-width, $height: $bp-MediaControl-height);
 }
