@@ -12,7 +12,7 @@ $bp-MarkerCluster-border-width: 1px;
 
 @mixin bp-MarkerClusterBar {
     border: $bp-MarkerCluster-border-width solid $white;
-    border-radius: 2px;
+    border-radius: var(--bp-radius-01);
     background: rgb(255 255 255 / 70%);
 }
 
