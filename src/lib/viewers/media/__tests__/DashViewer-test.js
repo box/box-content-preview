@@ -1362,6 +1362,107 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(dash.filmstripUrl).toBe('blob:legacy');
         });
 
+        test('should upgrade to filmstrip_v2 when a file info refresh adds it after a missing fallback', async () => {
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+            const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            stubs.fetchBlobUrl.mockResolvedValueOnce('blob:legacy');
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            const legacyPreviewDestroy = jest.spyOn(dash.seekPreview, 'destroy');
+            expect(dash.filmstripUrl).toBe('blob:legacy');
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+            expect(dash.filmstripUrl).toBeUndefined();
+            expect(dash.filmstripInterval).toBeUndefined();
+            expect(revokeSpy).toBeCalledWith('blob:legacy');
+            expect(legacyPreviewDestroy).toBeCalledTimes(1);
+            expect(dash.seekPreview.sheets).toBe(dash.filmstripV2Loader);
+            revokeSpy.mockRestore();
+        });
+
+        test('should discard a legacy blob fetch that finishes after upgrading to filmstrip_v2', async () => {
+            const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+            let resolveLegacy;
+            stubs.fetchBlobUrl.mockReturnValueOnce(
+                new Promise(resolve => {
+                    resolveLegacy = resolve;
+                }),
+            );
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            resolveLegacy('blob:late-legacy');
+            await flushPromises();
+
+            expect(revokeSpy).toBeCalledWith('blob:late-legacy');
+            expect(dash.filmstripUrl).toBeUndefined();
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+            revokeSpy.mockRestore();
+        });
+
+        test('should keep the legacy filmstrip and kick off v2 conversion when refresh adds a none filmstrip_v2', async () => {
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            stubs.fetchBlobUrl.mockResolvedValue('blob:legacy');
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            dash.options.file.representations.entries = [
+                { representation: 'dash' },
+                legacyFilmstrip,
+                { ...filmstripV2, status: { state: 'none' } },
+            ];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            expect(dash.filmstripUrl).toBe('blob:legacy');
+            expect(stubs.fetchBlobUrl).toBeCalledTimes(1);
+            expect(stubs.apiGet).toBeCalledTimes(1);
+            expect(stubs.apiGet).toBeCalledWith(
+                expect.stringMatching(/^https:\/\/api\.box\.com\/info\/filmstrip_v2/),
+                expect.any(Object),
+            );
+
+            // Now sticky: a later refresh with success stays on legacy
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            expect(dash.filmstripUrl).toBe('blob:legacy');
+        });
+
+        test('should keep the legacy filmstrip when refresh adds a filmstrip_v2 whose manifest fails', async () => {
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            stubs.fetchBlobUrl.mockResolvedValue('blob:legacy');
+            stubs.apiGet.mockRejectedValue(Object.assign(new Error('Not Found'), { response: { status: 404 } }));
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader).toBeUndefined();
+            expect(dash.filmstripUrl).toBe('blob:legacy');
+            expect(stubs.fetchBlobUrl).toBeCalledTimes(1);
+        });
+
         test('should pass the loader to the controls once the manifest loads', async () => {
             dash.controls = { destroy: jest.fn(), render: jest.fn() };
             stubs.renderUI.mockRestore();

@@ -105,6 +105,12 @@ class DashViewer extends VideoBaseViewer {
     /** @property {boolean} - Whether playback events are re-checking the filmstrip_v2 preload */
     isFilmstripV2PreloadBound = false;
 
+    /** @property {boolean} - Whether the legacy filmstrip is loading or loaded */
+    hasLegacyFilmstrip = false;
+
+    /** @property {RepStatus|undefined} - RepStatus for the legacy filmstrip, if started */
+    legacyFilmstripStatus;
+
     /** @property {boolean} - Whether the legacy filmstrip replaced filmstrip_v2 for the rest of the session */
     isLegacyFilmstripFallback = false;
 
@@ -1092,7 +1098,7 @@ class DashViewer extends VideoBaseViewer {
         const filmstrip = getRepresentation(this.options.file, 'filmstrip');
         const filmstripInterval = filmstrip && filmstrip.metadata && filmstrip.metadata.interval;
 
-        if (!(filmstripInterval > 0) || this.filmstripPromise) {
+        if (!(filmstripInterval > 0) || this.hasLegacyFilmstrip) {
             return false;
         }
 
@@ -1102,18 +1108,21 @@ class DashViewer extends VideoBaseViewer {
 
         const useReactControls = this.useReactControls();
         const url = this.createContentUrlV2(filmstrip.content.url_template);
+        const status = this.getRepStatus(filmstrip);
 
+        this.hasLegacyFilmstrip = true;
         this.filmstripInterval = filmstripInterval;
-        this.filmstripStatus = this.getRepStatus(filmstrip);
+        this.filmstripStatus = status;
+        this.legacyFilmstripStatus = status;
         // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
-        this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
+        status.removeListener('conversionpending', this.resetLoadTimeout);
         this.filmstripUrl = null;
 
-        this.filmstripPromise = this.filmstripStatus
+        this.filmstripPromise = status
             .getPromise()
             .then(() => this.fetchContentAsBlobUrl(url))
             .then(filmstripUrl => {
-                if (this.destroyed) {
+                if (this.destroyed || !this.hasLegacyFilmstrip) {
                     URL.revokeObjectURL(filmstripUrl);
                     return;
                 }
@@ -1122,12 +1131,7 @@ class DashViewer extends VideoBaseViewer {
                 if (useReactControls) {
                     this.renderUI();
                 } else {
-                    this.mediaControls.initFilmstrip(
-                        filmstripUrl,
-                        this.filmstripStatus,
-                        this.aspect,
-                        filmstripInterval,
-                    );
+                    this.mediaControls.initFilmstrip(filmstripUrl, status, this.aspect, filmstripInterval);
                 }
             })
             // Filmstrip is a non-critical scrubbing-preview enhancement.
@@ -1137,6 +1141,29 @@ class DashViewer extends VideoBaseViewer {
             });
 
         return true;
+    }
+
+    /**
+     * Releases a legacy filmstrip when filmstrip_v2 takes over after a file info refresh.
+     *
+     * @private
+     * @return {void}
+     */
+    clearLegacyFilmstrip() {
+        if (!this.hasLegacyFilmstrip) {
+            return;
+        }
+
+        this.hasLegacyFilmstrip = false;
+        if (this.legacyFilmstripStatus) {
+            this.legacyFilmstripStatus.destroy();
+            this.legacyFilmstripStatus = undefined;
+        }
+        if (this.filmstripUrl && this.filmstripUrl.startsWith('blob:')) {
+            URL.revokeObjectURL(this.filmstripUrl);
+        }
+        this.filmstripUrl = undefined;
+        this.filmstripInterval = undefined;
     }
 
     /**
@@ -1190,7 +1217,8 @@ class DashViewer extends VideoBaseViewer {
 
         if (!template) {
             this.emitMetric(FILMSTRIP_V2_METRIC.unavailable, { reason: 'missing' });
-            this.fallBackToLegacyFilmstrip('missing');
+            // A missing rep often comes from a cached file prefetched without the hint; let a server refresh upgrade
+            this.fallBackToLegacyFilmstrip('missing', { sticky: false });
             return;
         }
 
@@ -1253,6 +1281,7 @@ class DashViewer extends VideoBaseViewer {
                     return;
                 }
 
+                this.clearLegacyFilmstrip();
                 loader.requestSheetAt(this.mediaEl.currentTime, { immediate: true });
                 this.initSeekPreview();
                 this.bindFilmstripV2Preload();
@@ -1264,15 +1293,17 @@ class DashViewer extends VideoBaseViewer {
     }
 
     /**
-     * Shows the legacy filmstrip for the rest of the session when filmstrip_v2 can't, so a video converted before
-     * filmstrip_v2 keeps its thumbnails while v2 converts. Only uses a legacy rep that has already converted, since
-     * polling it would start a conversion for a rep that filmstrip_v2 replaces.
+     * Shows the legacy filmstrip when filmstrip_v2 can't be used, so a video converted before filmstrip_v2 keeps
+     * its thumbnails while v2 converts. Only uses a legacy rep that has already converted, since polling it would
+     * start a conversion for a rep that filmstrip_v2 replaces.
      *
      * @private
      * @param {string} reason - Why filmstrip_v2 can't be used
-     * @return {boolean} whether the legacy filmstrip is loading
+     * @param {Object} [options] - Fallback options
+     * @param {boolean} [options.sticky=true] - Whether to keep the legacy filmstrip for the rest of the session
+     * @return {boolean} whether the legacy filmstrip is loading or loaded
      */
-    fallBackToLegacyFilmstrip(reason) {
+    fallBackToLegacyFilmstrip(reason, { sticky = true } = {}) {
         const filmstrip = getRepresentation(this.options.file, 'filmstrip');
         if (getRepState(filmstrip) !== STATUS_SUCCESS) {
             return false;
@@ -1285,11 +1316,22 @@ class DashViewer extends VideoBaseViewer {
             this.filmstripPromise = undefined;
         }
 
-        this.isLegacyFilmstripFallback = this.loadLegacyFilmstrip();
-        if (this.isLegacyFilmstripFallback) {
-            this.emitMetric(FILMSTRIP_V2_METRIC.legacyFallback, { reason });
+        if (this.hasLegacyFilmstrip) {
+            if (sticky) {
+                this.isLegacyFilmstripFallback = true;
+            }
+            return true;
         }
-        return this.isLegacyFilmstripFallback;
+
+        if (!this.loadLegacyFilmstrip()) {
+            return false;
+        }
+
+        if (sticky) {
+            this.isLegacyFilmstripFallback = true;
+        }
+        this.emitMetric(FILMSTRIP_V2_METRIC.legacyFallback, { reason });
+        return true;
     }
 
     /**
@@ -1428,13 +1470,18 @@ class DashViewer extends VideoBaseViewer {
             return;
         }
 
+        if (this.seekPreview) {
+            this.seekPreview.destroy();
+            this.seekPreview = undefined;
+        }
+
         this.seekPreview = new VideoSeekPreview({
             getFrame: time => this.frameVideo?.getFrame(time),
             mediaEl: this.mediaEl,
             onHide: () => this.handleSeekPreviewHide(),
             onShow: () => this.handleSeekPreviewShow(),
         });
-        if (this.filmstripV2Loader) {
+        if (this.filmstripV2Loader?.manifest) {
             this.seekPreview.setFilmstripSheets(this.filmstripV2Loader);
         } else {
             this.seekPreview.setFilmstrip(filmstripUrl, filmstripInterval);
