@@ -493,9 +493,12 @@ class VideoBaseViewer extends MediaBaseViewer {
      * @return {void}
      */
     shuttle(direction) {
-        const rateIndex = this.shuttleDirection === direction ? SHUTTLE_RATES.indexOf(this.shuttleRate) + 1 : 0;
+        const isSameDirection = this.shuttleDirection === direction;
+        const rateIndex = isSameDirection ? SHUTTLE_RATES.indexOf(this.shuttleRate) + 1 : 0;
 
-        this.stopReverseShuttle();
+        if (!isSameDirection) {
+            this.stopReverseShuttle();
+        }
         this.shuttleDirection = direction;
         this.shuttleRate = SHUTTLE_RATES[Math.min(rateIndex, SHUTTLE_RATES.length - 1)];
 
@@ -504,7 +507,8 @@ class VideoBaseViewer extends MediaBaseViewer {
                 this.preloader?.showLoading();
                 this.userRequestedPlay = true;
                 this.play().catch(() => {
-                    if (this.mediaEl?.paused) {
+                    // A J or K press can pause before this play starts, which rejects it.
+                    if (this.shuttleDirection === 'forward' && this.mediaEl?.paused) {
                         this.exitShuttle();
                     }
                 });
@@ -519,8 +523,11 @@ class VideoBaseViewer extends MediaBaseViewer {
         }
         this.handleRate();
         this.hidePlayButton();
-        this.reverseShuttleTickTime = Date.now();
-        this.reverseShuttleTimer = window.setInterval(this.reverseShuttleTick, REVERSE_SHUTTLE_TICK_MS);
+        // Held keys repeat faster than the tick, so a running timer is kept rather than restarted.
+        if (!this.reverseShuttleTimer) {
+            this.reverseShuttleTickTime = Date.now();
+            this.reverseShuttleTimer = window.setInterval(this.reverseShuttleTick, REVERSE_SHUTTLE_TICK_MS);
+        }
     }
 
     /**
@@ -531,7 +538,7 @@ class VideoBaseViewer extends MediaBaseViewer {
      * @return {void}
      */
     reverseShuttleTick = () => {
-        if (!this.mediaEl || this.mediaEl.currentTime <= 0) {
+        if (!this.mediaEl || this.mediaEl.currentTime <= this.clampTimeToOpenCommentRange(0)) {
             this.exitShuttle();
             return;
         }
@@ -600,8 +607,8 @@ class VideoBaseViewer extends MediaBaseViewer {
     }
 
     /**
-     * In Advanced Player, repeated J or L presses ramp the scan speed, and K stops the scan.
-     * Otherwise J and L stay 10 second skips.
+     * In Advanced Player, repeated J or L presses ramp the scan speed, and K stops any scan and pauses.
+     * Otherwise J and L stay 10 second skips and K toggles play.
      *
      * @override
      * @param {string} key - Keydown key
@@ -617,12 +624,9 @@ class VideoBaseViewer extends MediaBaseViewer {
                     this.shuttle('forward');
                     return true;
                 case 'k':
-                    if (this.shuttleDirection) {
-                        this.exitShuttle();
-                        this.pause(undefined, true);
-                        return true;
-                    }
-                    break;
+                    this.exitShuttle();
+                    this.pause(undefined, true);
+                    return true;
                 case '0':
                 case 'home':
                     this.exitShuttle();

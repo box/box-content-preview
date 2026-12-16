@@ -1204,6 +1204,48 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             expect(videoBase.mediaEl.currentTime).toBeCloseTo(46);
         });
 
+        test('should keep seeking backward while J repeats faster than the tick', () => {
+            videoBase.handleKeydownReact('j');
+            [1, 2, 3, 4, 5].forEach(() => {
+                jest.advanceTimersByTime(50);
+                videoBase.handleKeydownReact('j');
+            });
+
+            jest.advanceTimersByTime(50);
+
+            expect(videoBase.shuttleRate).toBe(8);
+            expect(videoBase.mediaEl.currentTime).toBeLessThan(50);
+        });
+
+        test('should not end a reverse scan when an earlier forward play is rejected', async () => {
+            let rejectPlay;
+            videoBase.play.mockImplementation(() => {
+                Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: false });
+                return new Promise((resolve, reject) => {
+                    rejectPlay = reject;
+                });
+            });
+            Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: true });
+            videoBase.handleKeydownReact('l');
+            videoBase.handleKeydownReact('j');
+
+            rejectPlay(new Error('aborted'));
+            await Promise.resolve();
+
+            expect(videoBase.shuttleDirection).toBe('reverse');
+            expect(videoBase.reverseShuttleTimer).not.toBe(0);
+        });
+
+        test('should end forward scanning when its play is rejected', async () => {
+            videoBase.play.mockImplementation(() => Promise.reject(new Error('blocked')));
+            Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: true });
+            videoBase.handleKeydownReact('l');
+
+            await Promise.resolve();
+
+            expect(videoBase.shuttleDirection).toBe(null);
+        });
+
         test('should wait for a pending seek before seeking again', () => {
             jest.spyOn(videoBase, 'quickSeek');
             Object.defineProperty(videoBase.mediaEl, 'seeking', { configurable: true, value: true });
@@ -1224,6 +1266,17 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             expect(videoBase.reverseShuttleTimer).toBe(0);
         });
 
+        test('should stop reverse scanning at the start of an open comment range', () => {
+            videoBase.commentRangeReadOnly = { endMs: 60000, startMs: 48000 };
+            videoBase.handleKeydownReact('j');
+
+            jest.advanceTimersByTime(2000);
+
+            expect(videoBase.mediaEl.currentTime).toBe(48);
+            expect(videoBase.shuttleDirection).toBe(null);
+            expect(videoBase.reverseShuttleTimer).toBe(0);
+        });
+
         test('should keep the play button hidden while scanning in reverse', () => {
             videoBase.handleKeydownReact('j');
             const playButtonEl = videoBase.playButtonEl || videoBase.playContainerEl;
@@ -1239,6 +1292,14 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             expect(videoBase.handleKeydownReact('k')).toBe(true);
             expect(videoBase.shuttleDirection).toBe(null);
             expect(videoBase.mediaEl.playbackRate).toBe(1);
+            expect(videoBase.pause).toHaveBeenCalledWith(undefined, true);
+        });
+
+        test('should pause rather than play on K when not scanning', () => {
+            Object.defineProperty(videoBase.mediaEl, 'paused', { configurable: true, value: true });
+
+            expect(videoBase.handleKeydownReact('k')).toBe(true);
+            expect(videoBase.play).not.toHaveBeenCalled();
             expect(videoBase.pause).toHaveBeenCalledWith(undefined, true);
         });
 
