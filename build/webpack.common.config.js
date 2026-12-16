@@ -51,6 +51,7 @@ module.exports = language => {
                         path.resolve('node_modules/pdfjs-dist'),
                         path.resolve('node_modules/@box/blueprint-web'),
                         path.resolve('node_modules/@box/blueprint-web-assets'),
+                        path.resolve('node_modules/@box/version-history'),
                     ],
                 },
                 {

@@ -1137,6 +1137,11 @@
   resolved "https://registry.yarnpkg.com/@box/types/-/types-3.2.30.tgz#64e96da3d7185d520ccdd23b8914b8436a12ea7b"
   integrity sha512-ca7E95B9XH3Zz4zc2oyi5Yw3tIfz0UpdD0C++HOfvfFipw2O4YDQLqoLT2Hrqc+PEVRa0OZGEuzxpYWhY/bwOA==
 
+"@box/version-history@^1.8.2":
+  version "1.8.2"
+  resolved "https://registry.yarnpkg.com/@box/version-history/-/version-history-1.8.2.tgz#d5a80c408c314ed9e1dea50f223f71b847d1afe2"
+  integrity sha512-6lgXPBCFjsKiw2eLJyo3AtJgRzYTVHzSznIWmqljQWjJod1RpFezi1vfQf9yDyNPwUT2Chq10dMtA5botffPAA==
+
 "@cacheable/memory@^2.2.0":
   version "2.2.0"
   resolved "https://registry.yarnpkg.com/@cacheable/memory/-/memory-2.2.0.tgz#72aeb8b051f6d597d10ac8595b94ad8302bd2239"

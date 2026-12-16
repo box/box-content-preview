@@ -35,6 +35,6 @@ module.exports = {
         '^.+\\.(svg|html)$': '<rootDir>/build/jest/stringLoader.js',
     },
     transformIgnorePatterns: [
-        'node_modules/(?!(box-ui-elements|react-virtualized|@tanstack|@box/blueprint-web|@box/blueprint-web-assets|@box/item-icon|@box/readable-time|@box/types|@ariakit)/)',
+        'node_modules/(?!(box-ui-elements|react-virtualized|@tanstack|@box/blueprint-web|@box/blueprint-web-assets|@box/item-icon|@box/readable-time|@box/types|@box/version-history|@ariakit)/)',
     ],
 };
