@@ -3,6 +3,7 @@ import { createRoot, Root } from 'react-dom/client';
 
 import { DropdownMenu, EllipsizableText, Focusable, IconButton, Tooltip } from '@box/blueprint-web';
 import { Checkmark, Download, Ellipsis, Expand, Trash, XMark } from '@box/blueprint-web-assets/icons/Medium';
+import { CurrentBadge } from '@box/version-history/lib/components/current-badge.js';
 
 import BlueprintProviders from './BlueprintProviders';
 import { CLASS_BOX_PREVIEW_VERSION_BANNER, CLASS_BOX_PREVIEW_VERSION_BANNER_COMPARED } from './constants';
@@ -130,8 +131,16 @@ export default function ComparisonBanner({
                     className="bp-version-banner-details"
                     role="status"
                 >
-                    {versionNumber && (
+                    {isComparedPreview && versionNumber && (
                         <VersionBadge fullLabel={badgeFullLabel} isTruncated={isBadgeTruncated} label={badgeLabel} />
+                    )}
+                    {!isComparedPreview && (
+                        <CurrentBadge
+                            className="bp-version-banner-current-badge"
+                            variant={isOnDark ? 'onDark' : 'default'}
+                        >
+                            {__('comparison_banner_current_badge')}
+                        </CurrentBadge>
                     )}
                     {(timestamp || author) && (
                         <div className="bp-version-banner-info">
