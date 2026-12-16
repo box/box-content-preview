@@ -4435,11 +4435,11 @@ describe('lib/Preview', () => {
             expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');
         });
 
-        test('should request filmstrip_v2 instead of filmstrip when filmstrip v2 and video player v2 are enabled', () => {
+        test('should request filmstrip_v2 alongside filmstrip when filmstrip v2 and video player v2 are enabled', () => {
             stubs.canPlayDash.mockReturnValue(true);
             isFeatureEnabled.mockImplementation((_, feature) => FILMSTRIP_V2_FEATURES.includes(feature));
             preview.options.viewers = { Dash: { useReactControls: true } };
-            stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip_v2]';
+            stubs.headers['X-Rep-Hints'] += '[dash,mp4][filmstrip][filmstrip_v2]';
 
             preview.getRequestHeaders();
             expect(stubs.getHeaders).toHaveBeenCalledWith(stubs.headers, 'previewtoken', 'link', 'Passw0rd!');

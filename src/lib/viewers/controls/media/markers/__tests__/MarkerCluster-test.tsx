@@ -25,7 +25,7 @@ describe('MarkerCluster', () => {
         expect(el).toHaveStyle({ left: '10%', width: 'calc(5% + 4px)' });
     });
 
-    test('should render the grey tick element', () => {
+    test('should render the tick element', () => {
         const { container } = render(<MarkerCluster cluster={rangeCluster} />);
         expect(container.querySelector('.bp-MarkerCluster-tick')).toBeInTheDocument();
     });

@@ -1,3 +1,8 @@
+## 3.171.0 (2026-12-16)
+
+* feat(video): restyle timespan comment ranges on the scrubber (#2030) ([552bdcf](https://github.com/box/box-content-preview/commit/552bdcf)), closes [#2030](https://github.com/box/box-content-preview/issues/2030)
+* feat(video): show the legacy filmstrip while filmstrip_v2 converts (#2034) ([1f1cd44](https://github.com/box/box-content-preview/commit/1f1cd44)), closes [#2034](https://github.com/box/box-content-preview/issues/2034)
+
 ## 3.170.0 (2026-12-15)
 
 * feat(image): enhance skipping the animation on rapid navigation (#2035) ([a93701a](https://github.com/box/box-content-preview/commit/a93701a)), closes [#2035](https://github.com/box/box-content-preview/issues/2035)

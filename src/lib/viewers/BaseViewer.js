@@ -536,9 +536,12 @@ class BaseViewer extends EventEmitter {
     fetchContentAsBlobUrl(url, { signal } = {}) {
         const headers = this.appendAuthHeader();
         return this.api.get(url, { type: 'blob', headers, signal }).then(data => {
-            // Api resolves a request that got no response, such as an aborted one, with nothing
+            // Api resolves a request that got no response, such as an aborted or offline one, with nothing
             if (signal?.aborted) {
                 throw new DOMException('The request was aborted', 'AbortError');
+            }
+            if (data === undefined) {
+                throw new Error('Empty response');
             }
             const blob = data instanceof Blob ? data : new Blob([data]);
             return URL.createObjectURL(blob);

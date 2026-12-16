@@ -486,6 +486,15 @@ describe('lib/viewers/BaseViewer', () => {
             ).rejects.toMatchObject({ name: 'AbortError' });
             expect(URL.createObjectURL).not.toBeCalled();
         });
+
+        test('should reject without creating a blob URL when the request gets no response', async () => {
+            jest.spyOn(base, 'appendAuthHeader').mockReturnValue({});
+            base.api = { get: jest.fn().mockResolvedValue(undefined) };
+            jest.spyOn(URL, 'createObjectURL');
+
+            await expect(base.fetchContentAsBlobUrl('https://example.com/content')).rejects.toThrow('Empty response');
+            expect(URL.createObjectURL).not.toBeCalled();
+        });
     });
 
     describe('addCommonListeners()', () => {

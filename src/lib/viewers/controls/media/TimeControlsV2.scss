@@ -1,4 +1,7 @@
-@import '../styles';
+@import './styles';
+
+$bp-TimeControlsV2-draftRange-background: rgb(55 102 159);
+$bp-TimeControlsV2-draftRange-border: var(--bp-light-blue-100, rgb(36 134 252));
 
 .bp-TimeControlsV2 {
     position: relative;
@@ -101,6 +104,11 @@
     }
 }
 
+// A ranged comment is drawn by its range, so we can hide its marker tick (only avatar shows).
+.bp-TimeControlsV2--ranges .bp-TimeControlsV2-marker.bp-TimeControlsV2-marker--range {
+    background: none;
+}
+
 // Join a selected avatar to its tick across the gap above.
 .bp-TimeControlsV2--ranges .bp-TimeControlsV2-marker--selected:not(.bp-TimeControlsV2-marker--group)::before {
     content: '';
@@ -113,26 +121,26 @@
     background: inherit;
 }
 
-// A ranged comment that is not selected, so it reads as a span rather than a point.
+.bp-TimeControlsV2--ranges .bp-TimeControlsV2-marker--selected.bp-TimeControlsV2-marker--range::before {
+    background: var(--bp-gray-white, #{$white});
+}
+
+// A ranged comment that is not selected, drawn the same as marker clusters.
 .bp-TimeControlsV2-ghostRange {
+    @include bp-MarkerClusterBar;
+
     pointer-events: none;
     position: absolute;
     z-index: 1;
     top: 50%;
-    transform: translateY(-50%);
+    transform: translate(-$bp-MarkerCluster-overhang, -50%);
     box-sizing: border-box;
-    height: var(--bp-size-050, 20px);
-    border: var(--bp-border-01, 1px) solid var(--bp-white-opacity-24, rgb(255 255 255 / 24%));
-    border-radius: var(--bp-radius-03, 6px);
-    background: var(--bp-white-opacity-08, rgb(255 255 255 / 8%));
-    transition:
-        border-color var(--bp-duration-medium, 150ms) ease-out,
-        background-color var(--bp-duration-medium, 150ms) ease-out;
+    height: $bp-MarkerCluster-height;
+    transition: height var(--bp-duration-medium, 150ms) ease-out;
 }
 
 .bp-TimeControlsV2-ghostRange--hover {
-    border-color: var(--bp-white-opacity-70, rgb(255 255 255 / 70%));
-    background: var(--bp-white-opacity-16, rgb(255 255 255 / 16%));
+    height: $bp-MarkerCluster-height-expanded;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -146,18 +154,50 @@
     z-index: 4;
 
     .bp-WaveformRange-region {
-        height: var(--bp-size-050, 20px);
-        border-radius: var(--bp-radius-03, 6px);
+        box-shadow: none;
     }
 
     .bp-WaveformRange-handle {
         height: var(--bp-size-080, 32px);
     }
 
-    // A selected comment's range, brighter than a hovered ghost range.
+    // The range being composed. The state selectors outrank the shared highlight border.
+    &[data-readonly='false'] {
+        .bp-WaveformRange-region {
+            height: var(--bp-size-050, 20px);
+            border: var(--bp-border-02, 2px) solid $bp-TimeControlsV2-draftRange-border;
+            border-radius: 3px;
+            background: $bp-TimeControlsV2-draftRange-background;
+        }
+
+        .bp-WaveformRange-handleGrip {
+            background: $bp-TimeControlsV2-draftRange-border;
+        }
+
+        &.bp-WaveformRange--highlight,
+        &:has(.bp-WaveformRange-handle:hover),
+        &:has(.bp-WaveformRange-handle--dragging) {
+            .bp-WaveformRange-region {
+                border-color: $bp-TimeControlsV2-draftRange-border;
+            }
+        }
+    }
+
+    // Drawn like a hovered ghost range. The region only extends 1px past each end for the handle
+    // line, so the bar reaches 1px further to match the cluster's 2px overhang.
     &[data-readonly='true'] .bp-WaveformRange-region {
-        border-color: var(--bp-gray-white, #{$white});
-        background: var(--bp-white-opacity-24, rgb(255 255 255 / 24%));
+        height: $bp-MarkerCluster-height-expanded;
+        border: 0;
+        background: none;
+
+        &::before {
+            @include bp-MarkerClusterBar;
+
+            content: '';
+            position: absolute;
+            inset: 0 -1px;
+            box-sizing: border-box;
+        }
     }
 
     .bp-WaveformRange-tooltip {
