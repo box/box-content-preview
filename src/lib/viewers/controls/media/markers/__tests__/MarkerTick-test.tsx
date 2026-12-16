@@ -47,6 +47,14 @@ describe('MarkerTick', () => {
             expect(el).toHaveAttribute('aria-pressed', 'true');
             expect(el).toHaveAttribute('data-bp-marker-selected');
         });
+
+        test('should add the range modifier only for a ranged comment', () => {
+            const { rerender } = render(<MarkerTick markers={singleMarker} position={16.6667} />);
+            expect(screen.getByTestId('bp-time-controls-marker')).not.toHaveClass('bp-TimeControlsV2-marker--range');
+
+            rerender(<MarkerTick markers={[{ ...singleMarker[0], endTime: 20 }]} position={16.6667} />);
+            expect(screen.getByTestId('bp-time-controls-marker')).toHaveClass('bp-TimeControlsV2-marker--range');
+        });
     });
 
     describe('group markers', () => {
@@ -54,6 +62,7 @@ describe('MarkerTick', () => {
             const { container } = render(<MarkerTick markers={groupMarkers} position={16.6667} />);
             const el = screen.getByTestId('bp-time-controls-marker');
             expect(el).toHaveClass('bp-TimeControlsV2-marker--group');
+            expect(el).not.toHaveClass('bp-TimeControlsV2-marker--range');
             expect(el).toHaveAttribute('data-bp-marker-group');
             expect(container.querySelector('.bp-TimeControlsV2-marker-tick')).toBeInTheDocument();
         });

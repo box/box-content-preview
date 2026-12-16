@@ -438,7 +438,44 @@ describe('TimeControlsV2', () => {
 
             const ghosts = screen.getAllByTestId('bp-time-controls-ghost-range');
             expect(ghosts).toHaveLength(1);
-            expect(ghosts[0]).toHaveStyle({ left: '25%', width: '25%' });
+            expect(ghosts[0]).toHaveStyle({ left: '25%', width: 'calc(25% + 4px)' });
+        });
+
+        describe('track mask', () => {
+            const getTrackMask = (container: HTMLElement): string =>
+                container.querySelector('.bp-TimeControlsV2-scrubber')?.getAttribute('style') ?? '';
+
+            test('should cut the track under a ghost range, in time order', () => {
+                const commentMarkers = [
+                    { endTime: 30, id: 'range', time: 15 },
+                    { id: 'point', time: 40 },
+                ];
+                const { container } = render(<TimeControlsV2 {...rangeProps} commentMarkers={commentMarkers} />);
+                const mask = getTrackMask(container);
+
+                expect(mask).toContain('transparent calc(25% - 3px)');
+                expect(mask).toContain('transparent calc(50% + 3px)');
+                expect(mask).not.toContain('calc(25% + 2px)');
+                expect(mask.indexOf('calc(50% + 3px)')).toBeLessThan(mask.indexOf('calc(66.66'));
+            });
+
+            test('should cut the track under a viewed range', () => {
+                const { container } = render(
+                    <TimeControlsV2 {...rangeProps} commentRangeReadOnly={{ endMs: 30000, startMs: 15000 }} />,
+                );
+                const mask = getTrackMask(container);
+
+                expect(mask).toContain('transparent calc(25% - 3px)');
+                expect(mask).toContain('transparent calc(50% + 3px)');
+            });
+
+            test('should not cut the track under a draft', () => {
+                const { container } = render(
+                    <TimeControlsV2 {...rangeProps} commentRangeDraft={{ endMs: 30000, startMs: 15000 }} />,
+                );
+
+                expect(getTrackMask(container)).not.toContain('--bp-track-mask');
+            });
         });
 
         test('should not draw ghosts when timespan comments are off', () => {
