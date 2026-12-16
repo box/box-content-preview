@@ -1,5 +1,7 @@
 @import '../../../boxuiVariables';
 
+$bp-WaveformRange-draft-color: rgb(36 134 252);
+
 .bp-WaveformRange {
     pointer-events: none;
     position: absolute;
@@ -245,6 +247,26 @@
         border-radius: var(--bp-radius-04);
         color: var(--bp-text-text-on-dark);
         background: var(--bp-surface-tooltip-surface);
+    }
+}
+
+// The range being composed. The state selectors outrank the shared highlight border.
+.bp-WaveformRange[data-readonly='false'] {
+    .bp-WaveformRange-region {
+        border: 2px solid $bp-WaveformRange-draft-color;
+        background: rgb($bp-WaveformRange-draft-color, 16%);
+    }
+
+    &.bp-WaveformRange--highlight,
+    &:has(.bp-WaveformRange-handle:hover),
+    &:has(.bp-WaveformRange-handle--dragging) {
+        .bp-WaveformRange-region {
+            border-color: $bp-WaveformRange-draft-color;
+        }
+    }
+
+    .bp-WaveformRange-handleGrip {
+        background: $bp-WaveformRange-draft-color;
     }
 }
 
