@@ -1387,6 +1387,58 @@ describe('lib/viewers/media/DashViewer', () => {
             revokeSpy.mockRestore();
         });
 
+        test('should cancel the legacy seek preview spinner timeout when replacing it after a seek completes', async () => {
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+            const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+            const showSpinnerSpy = jest.spyOn(VideoBaseViewer.prototype, 'showBufferingSpinner').mockImplementation();
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            stubs.fetchBlobUrl.mockResolvedValueOnce('blob:legacy');
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            jest.useFakeTimers();
+            // Simulate legacy preview becoming visible during a seek, then the seek completing before V2 replaces it
+            jest.spyOn(dash.seekPreview, 'isVisible').mockReturnValue(true);
+            dash.handleSeekPreviewShow();
+            jest.spyOn(dash, 'isSeekFrameReady').mockReturnValue(true);
+            Object.defineProperty(dash.mediaEl, 'seeking', { configurable: true, value: false });
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await dash.filmstripPromise;
+
+            jest.advanceTimersByTime(2000);
+
+            expect(dash.seekPreview.sheets).toBe(dash.filmstripV2Loader);
+            expect(showSpinnerSpy).not.toBeCalled();
+            revokeSpy.mockRestore();
+            showSpinnerSpy.mockRestore();
+            jest.useRealTimers();
+        });
+
+        test('should restore the buffering spinner when replacing a visible legacy seek preview mid-seek', async () => {
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+            const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+            const showSpinnerSpy = jest.spyOn(VideoBaseViewer.prototype, 'showBufferingSpinner').mockImplementation();
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            stubs.fetchBlobUrl.mockResolvedValueOnce('blob:legacy');
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            jest.spyOn(dash.seekPreview, 'isVisible').mockReturnValue(true);
+            Object.defineProperty(dash.mediaEl, 'seeking', { configurable: true, value: true });
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(showSpinnerSpy).toBeCalledTimes(1);
+            revokeSpy.mockRestore();
+            showSpinnerSpy.mockRestore();
+        });
+
         test('should discard a legacy blob fetch that finishes after upgrading to filmstrip_v2', async () => {
             const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
             let resolveLegacy;

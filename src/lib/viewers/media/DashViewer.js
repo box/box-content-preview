@@ -1471,8 +1471,15 @@ class DashViewer extends VideoBaseViewer {
         }
 
         if (this.seekPreview) {
+            const wasVisible = this.seekPreview.isVisible();
+            clearTimeout(this.seekPreviewSpinnerTimeoutId);
             this.seekPreview.destroy();
             this.seekPreview = undefined;
+
+            // A visible preview suppressed the spinner; restore it if a seek still needs a frame
+            if (wasVisible && !this.isScrubbing && (this.mediaEl.seeking || !this.isSeekFrameReady())) {
+                this.showBufferingSpinner();
+            }
         }
 
         this.seekPreview = new VideoSeekPreview({
