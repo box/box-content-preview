@@ -5,15 +5,16 @@ $bp-MediaControl-height: 40px;
 $bp-MediaControl-width: 36px;
 
 // Comment cluster bar on the scrubber, shared by marker clusters and read-only comment ranges.
-$bp-MarkerCluster-height: 8px;
+$bp-MarkerCluster-height: var(--bp-size-020, 8px);
 $bp-MarkerCluster-height-expanded: 10px;
+
+// Px, not a rem token: the widths and track mask gaps in TimeControlsV2 and MarkerCluster add this in px.
 $bp-MarkerCluster-overhang: 2px;
-$bp-MarkerCluster-border-width: 1px;
 
 @mixin bp-MarkerClusterBar {
-    border: $bp-MarkerCluster-border-width solid $white;
-    border-radius: var(--bp-radius-01);
-    background: rgb(255 255 255 / 70%);
+    border: var(--bp-border-01, 1px) solid var(--bp-gray-white, #{$white});
+    border-radius: var(--bp-radius-01, 2px);
+    background: var(--bp-white-opacity-70, rgb(255 255 255 / 70%));
 }
 
 @mixin bp-MediaButton {

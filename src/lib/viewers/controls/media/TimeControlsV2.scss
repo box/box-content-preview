@@ -1,7 +1,7 @@
 @import './styles';
 
 $bp-TimeControlsV2-draftRange-background: rgb(55 102 159);
-$bp-TimeControlsV2-draftRange-border: rgb(36 134 252);
+$bp-TimeControlsV2-draftRange-border: var(--bp-light-blue-100, rgb(36 134 252));
 
 .bp-TimeControlsV2 {
     position: relative;
@@ -122,7 +122,7 @@ $bp-TimeControlsV2-draftRange-border: rgb(36 134 252);
 }
 
 .bp-TimeControlsV2--ranges .bp-TimeControlsV2-marker--selected.bp-TimeControlsV2-marker--range::before {
-    background: $white;
+    background: var(--bp-gray-white, #{$white});
 }
 
 // A ranged comment that is not selected, drawn the same as marker clusters.
@@ -165,7 +165,7 @@ $bp-TimeControlsV2-draftRange-border: rgb(36 134 252);
     &[data-readonly='false'] {
         .bp-WaveformRange-region {
             height: var(--bp-size-050, 20px);
-            border: 2px solid $bp-TimeControlsV2-draftRange-border;
+            border: var(--bp-border-02, 2px) solid $bp-TimeControlsV2-draftRange-border;
             border-radius: 3px;
             background: $bp-TimeControlsV2-draftRange-background;
         }
