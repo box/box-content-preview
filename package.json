@@ -71,7 +71,7 @@
         "@box/react-virtualized": "^9.22.3-rc-box.10",
         "@box/readable-time": "2.3.0",
         "@box/types": "^3.2.30",
-        "@box/version-history": "^1.8.2",
+        "@box/version-history": "^1.9.1",
         "@commitlint/cli": "^19.8.0",
         "@commitlint/config-conventional": "^19.8.0",
         "@tanstack/react-virtual": "^3.14.10",
