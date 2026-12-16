@@ -10,6 +10,7 @@ import {
     CLASS_INVISIBLE,
     CLASS_IS_TRANSPARENT,
     DISCOVERABILITY_ATTRIBUTE,
+    FULLSCREEN_IN_CONTROLS_BAR,
     VIDEO_FTUX_CURSOR_SEEN_KEY,
     CLASS_ANNOTATIONS_VIDEO_FTUX_CURSOR_SEEN,
     VIDEO_PLAYER_CONTROL_BAR_HEIGHT,
@@ -113,6 +114,7 @@ class VideoBaseViewer extends MediaBaseViewer {
         this.isVideoPlayerV2 = this.featureEnabled('videoPlayerV2.enabled') && this.supportsVideoPlayerV2();
         this.isVideoPosterEarlyPaint = this.isVideoPlayerV2 && this.featureEnabled('videoPosterEarlyPaint.enabled');
         this.isAdvancedVideoPlayer = this.isVideoPlayerV2 && this.featureEnabled(ADVANCED_VIDEO_PLAYER);
+        this.isFullscreenInControlsBar = this.isVideoPlayerV2 && this.featureEnabled(FULLSCREEN_IN_CONTROLS_BAR);
         if (this.isVideoPlayerV2) {
             this.wrapperEl.classList.add('bp-media--v2');
             this.mediaContainerEl.classList.add('bp-media-container--v2');

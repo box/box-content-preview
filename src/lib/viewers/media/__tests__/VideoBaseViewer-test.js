@@ -181,11 +181,12 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
         });
 
         test.each`
-            flags                                                       | expected
-            ${['videoPlayerV2.enabled', 'advancedVideoPlayer.enabled']} | ${true}
-            ${['videoPlayerV2.enabled']}                                | ${false}
-            ${['advancedVideoPlayer.enabled']}                          | ${false}
-        `('should set isAdvancedVideoPlayer to $expected when $flags are on', ({ flags, expected }) => {
+            flags                                                           | expected
+            ${['videoPlayerV2.enabled', 'fullscreenInControlsBar.enabled']} | ${true}
+            ${['videoPlayerV2.enabled']}                                    | ${false}
+            ${['videoPlayerV2.enabled', 'advancedVideoPlayer.enabled']}     | ${false}
+            ${['fullscreenInControlsBar.enabled']}                          | ${false}
+        `('should set isFullscreenInControlsBar to $expected when $flags are on', ({ flags, expected }) => {
             const { lowerLights } = VideoBaseViewer.prototype;
 
             Object.defineProperty(VideoBaseViewer.prototype, 'lowerLights', {
@@ -203,7 +204,7 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
             videoBase.containerEl = containerEl;
             videoBase.setup();
 
-            expect(videoBase.isAdvancedVideoPlayer).toBe(expected);
+            expect(videoBase.isFullscreenInControlsBar).toBe(expected);
 
             Object.defineProperty(VideoBaseViewer.prototype, 'lowerLights', {
                 value: lowerLights,

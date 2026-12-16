@@ -22,6 +22,11 @@ describe('VideoControlsFullscreenButton', () => {
             expect(screen.getByTitle('Enter fullscreen')).toBeInTheDocument();
         });
 
+        test('should label the native button', () => {
+            renderComponent();
+            expect(screen.getByRole('button')).toHaveAttribute('aria-label', 'Enter fullscreen');
+        });
+
         test('should render maximize icon when not fullscreen', () => {
             renderComponent();
             expect(screen.getByTestId('IconArrowsMaximizeMedium24')).toBeInTheDocument();

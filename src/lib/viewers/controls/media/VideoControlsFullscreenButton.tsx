@@ -65,6 +65,7 @@ export default function VideoControlsFullscreenButton({
 
     return (
         <button
+            aria-label={title}
             className="bp-VideoControlsFullscreenButton"
             data-resin-target="videoFullscreen"
             onClick={handleClick}
