@@ -1439,6 +1439,112 @@ describe('lib/viewers/media/DashViewer', () => {
             showSpinnerSpy.mockRestore();
         });
 
+        test('should keep the legacy seek preview frame during a drag and upgrade to filmstrip_v2 once it hides', async () => {
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+            const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            stubs.fetchBlobUrl.mockResolvedValueOnce('blob:legacy');
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            const legacyPreview = dash.seekPreview;
+            const legacyPreviewDestroy = jest.spyOn(legacyPreview, 'destroy');
+            jest.spyOn(legacyPreview, 'isVisible').mockReturnValue(true);
+            dash.isScrubbing = true;
+            dash.scrubTime = 70;
+
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            // Still holding the legacy frame while dragging
+            expect(dash.seekPreview).toBe(legacyPreview);
+            expect(legacyPreviewDestroy).not.toBeCalled();
+            expect(revokeSpy).not.toBeCalled();
+            expect(dash.filmstripUrl).toBe('blob:legacy');
+            expect(stubs.fetchBlobUrl).toBeCalledWith('https://dl/2.webp', { signal: expect.any(AbortSignal) });
+
+            // Release the drag while the legacy preview stays up waiting for the seeked frame
+            dash.handleScrubEnd(70);
+            expect(dash.seekPreview).toBe(legacyPreview);
+            expect(legacyPreviewDestroy).not.toBeCalled();
+
+            // Once the seeked frame paints and hides the legacy preview, V2 takes over
+            dash.handleSeekPreviewHide();
+            expect(legacyPreviewDestroy).toBeCalledTimes(1);
+            expect(revokeSpy).toBeCalledWith('blob:legacy');
+            expect(dash.filmstripUrl).toBeUndefined();
+            expect(dash.filmstripInterval).toBeUndefined();
+            expect(dash.seekPreview.sheets).toBe(dash.filmstripV2Loader);
+            revokeSpy.mockRestore();
+        });
+
+        test.each(['none', 'pending'])(
+            'should resume waiting on filmstrip_v2 when the legacy fallback fails for %s',
+            async state => {
+                const warnSpy = jest.spyOn(console, 'warn').mockImplementation();
+                setV2State(state);
+                stubs.fetchBlobUrl.mockRejectedValueOnce(new Error('network error'));
+
+                dash.loadFilmStrip();
+                await flushPromises();
+
+                expect(dash.filmstripUrl).toBeUndefined();
+                expect(dash.filmstripInterval).toBeUndefined();
+                expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+                expect(dash.getRepStatus).toBeCalledWith(expect.objectContaining({ representation: 'filmstrip_v2' }));
+                warnSpy.mockRestore();
+            },
+        );
+
+        test('should resume waiting on filmstrip_v2 if a refresh supplies pending v2 before an in-flight legacy load fails', async () => {
+            const warnSpy = jest.spyOn(console, 'warn').mockImplementation();
+            let rejectLegacy;
+            stubs.fetchBlobUrl.mockReturnValueOnce(
+                new Promise((_, reject) => {
+                    rejectLegacy = reject;
+                }),
+            );
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            dash.options.file.representations.entries = [
+                { representation: 'dash' },
+                legacyFilmstrip,
+                { ...filmstripV2, status: { state: 'pending' } },
+            ];
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(dash.filmstripV2Loader).toBeUndefined();
+
+            rejectLegacy(new Error('network error'));
+            await flushPromises();
+
+            expect(dash.filmstripUrl).toBeUndefined();
+            expect(dash.filmstripInterval).toBeUndefined();
+            expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+            warnSpy.mockRestore();
+        });
+
+        test('should not retry a failed legacy filmstrip if resumed filmstrip_v2 also fails', async () => {
+            const warnSpy = jest.spyOn(console, 'warn').mockImplementation();
+            setV2State('pending');
+            stubs.fetchBlobUrl.mockRejectedValueOnce(new Error('network error'));
+            stubs.apiGet.mockRejectedValue(Object.assign(new Error('Not Found'), { response: { status: 404 } }));
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            expect(stubs.fetchBlobUrl).toBeCalledTimes(1);
+            expect(dash.filmstripUrl).toBeUndefined();
+            expect(dash.filmstripInterval).toBeUndefined();
+            warnSpy.mockRestore();
+        });
+
         test('should discard a legacy blob fetch that finishes after upgrading to filmstrip_v2', async () => {
             const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
             let resolveLegacy;

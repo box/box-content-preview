@@ -108,6 +108,12 @@ class DashViewer extends VideoBaseViewer {
     /** @property {boolean} - Whether the legacy filmstrip is loading or loaded */
     hasLegacyFilmstrip = false;
 
+    /** @property {boolean} - Whether a legacy filmstrip fallback attempt failed */
+    hasLegacyFilmstripFailed = false;
+
+    /** @property {boolean} - Whether a filmstrip_v2 upgrade is waiting for an active scrub preview to finish */
+    hasPendingFilmstripV2Upgrade = false;
+
     /** @property {RepStatus|undefined} - RepStatus for the legacy filmstrip, if started */
     legacyFilmstripStatus;
 
@@ -1138,6 +1144,23 @@ class DashViewer extends VideoBaseViewer {
             // Warn so prod 401s leave a breadcrumb in DevTools.
             .catch(err => {
                 console.warn('Filmstrip load failed', err); // eslint-disable-line no-console
+                if (this.destroyed || !this.hasLegacyFilmstrip || !this.isFilmstripV2Enabled()) {
+                    return;
+                }
+
+                this.hasLegacyFilmstripFailed = true;
+                this.clearLegacyFilmstrip();
+                if (useReactControls) {
+                    this.renderUI();
+                }
+
+                if (!this.filmstripV2Loader) {
+                    const v2 = getRepresentation(this.options.file, FILMSTRIP_V2_REP);
+                    if (v2?.content?.url_template && [STATUS_NONE, STATUS_PENDING].includes(getRepState(v2))) {
+                        this.isLegacyFilmstripFallback = false;
+                        this.startFilmstripV2Loader(v2);
+                    }
+                }
             });
 
         return true;
@@ -1230,6 +1253,19 @@ class DashViewer extends VideoBaseViewer {
             return;
         }
 
+        this.startFilmstripV2Loader(filmstrip);
+    }
+
+    /**
+     * Polls the filmstrip_v2 rep until ready, loads its manifest, and upgrades the viewer once loaded.
+     *
+     * @private
+     * @param {Object} filmstrip - filmstrip_v2 representation with a content url_template
+     * @return {void}
+     */
+    startFilmstripV2Loader(filmstrip) {
+        const template = filmstrip.content.url_template;
+
         this.filmstripStatus = this.getRepStatus(filmstrip);
         // The filmstrip is optional, so its pending conversion must not hold off the viewer load timeout
         this.filmstripStatus.removeListener('conversionpending', this.resetLoadTimeout);
@@ -1281,15 +1317,30 @@ class DashViewer extends VideoBaseViewer {
                     return;
                 }
 
-                this.clearLegacyFilmstrip();
-                loader.requestSheetAt(this.mediaEl.currentTime, { immediate: true });
-                this.initSeekPreview();
+                loader.requestSheetAt(this.scrubTime ?? this.mediaEl.currentTime, { immediate: true });
                 this.bindFilmstripV2Preload();
-                this.renderUI();
+                if (this.isScrubbing && this.seekPreview?.isVisible()) {
+                    this.hasPendingFilmstripV2Upgrade = true;
+                } else {
+                    this.finishFilmstripV2Upgrade();
+                }
             })
             .catch(err => {
                 console.warn('FilmstripV2 load failed', err); // eslint-disable-line no-console
             });
+    }
+
+    /**
+     * Swaps the legacy filmstrip and seek preview over to filmstrip_v2 once no drag frame is holding the stage.
+     *
+     * @private
+     * @return {void}
+     */
+    finishFilmstripV2Upgrade() {
+        this.hasPendingFilmstripV2Upgrade = false;
+        this.clearLegacyFilmstrip();
+        this.initSeekPreview();
+        this.renderUI();
     }
 
     /**
@@ -1304,6 +1355,10 @@ class DashViewer extends VideoBaseViewer {
      * @return {boolean} whether the legacy filmstrip is loading or loaded
      */
     fallBackToLegacyFilmstrip(reason, { sticky = true } = {}) {
+        if (this.hasLegacyFilmstripFailed) {
+            return false;
+        }
+
         const filmstrip = getRepresentation(this.options.file, 'filmstrip');
         if (getRepState(filmstrip) !== STATUS_SUCCESS) {
             return false;
@@ -1583,6 +1638,10 @@ class DashViewer extends VideoBaseViewer {
 
         this.seekPreview?.endScrub();
 
+        if (this.hasPendingFilmstripV2Upgrade && !this.seekPreview?.isVisible()) {
+            this.finishFilmstripV2Upgrade();
+        }
+
         if (this.seekPreview?.isVisible()) {
             this.startSeekPreviewSpinnerDelay();
         }
@@ -1602,6 +1661,10 @@ class DashViewer extends VideoBaseViewer {
             this.showBufferingSpinner();
         } else {
             this.hideBufferingSpinner();
+        }
+
+        if (this.hasPendingFilmstripV2Upgrade && !this.isScrubbing) {
+            this.finishFilmstripV2Upgrade();
         }
     }
 
