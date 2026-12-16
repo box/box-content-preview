@@ -1,3 +1,7 @@
+## 3.172.0 (2026-12-16)
+
+* feat(comparison): show the shared Current badge on the current banner (#2037) ([26eca64](https://github.com/box/box-content-preview/commit/26eca64)), closes [#2037](https://github.com/box/box-content-preview/issues/2037)
+
 ## 3.171.0 (2026-12-16)
 
 * feat(video): restyle timespan comment ranges on the scrubber (#2030) ([552bdcf](https://github.com/box/box-content-preview/commit/552bdcf)), closes [#2030](https://github.com/box/box-content-preview/issues/2030)
