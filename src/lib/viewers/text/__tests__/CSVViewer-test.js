@@ -311,6 +311,15 @@ describe('lib/viewers/text/CSVViewer', () => {
                 readAsTextSpy.mockRestore();
             }
         });
+
+        test('should parse repeated mid-field quoted segments without overflowing the call stack', async () => {
+            const content = `x"a,${'""a,'.repeat(20000)}`;
+            const delimiter = await detectDelimiter(new Blob([content]));
+            const parsed = Papa.parse(content, delimiter ? { delimiter } : {});
+
+            expect(parsed.data).toHaveLength(1);
+            expect(parsed.data[0]).toHaveLength(2);
+        });
     });
 
     describe('prefetch()', () => {
