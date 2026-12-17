@@ -5,6 +5,7 @@ import ImageBaseViewer from './ImageBaseViewer';
 import ImageControls from './ImageControls';
 import ImageControlsV2 from './ImageControlsV2';
 import { holdImage, revealImage } from './imageNavigationTransition';
+import prepareRotation from '../controls/rotate/prepareRotation';
 import {
     ANNOTATOR_EVENT,
     BLUEPRINT_MIGRATION_CONTROLS_BAR,
@@ -739,9 +740,11 @@ class ImageViewer extends ImageBaseViewer {
     /**
      * Rotate image anti-clockwise by 90 degrees
      *
+     * @param {MouseEvent} [event] Rotate control click, omitted for shortcuts
      * @return {void}
      */
-    rotateLeft() {
+    rotateLeft(event) {
+        const animate = prepareRotation(this.imageEl, event);
         this.currentRotationAngle = ((this.currentRotationAngle - 90) % 3600) % 360;
         this.imageEl.setAttribute('data-rotation-angle', this.currentRotationAngle);
         this.imageEl.style.transform = `rotate(${this.currentRotationAngle}deg)`;
@@ -750,6 +753,7 @@ class ImageViewer extends ImageBaseViewer {
         // Re-adjust image position after rotation
         this.handleOrientationChange();
         this.setScale(this.imageEl.offsetwidth, this.imageEl.offsetHeight);
+        animate?.();
     }
 
     /**
