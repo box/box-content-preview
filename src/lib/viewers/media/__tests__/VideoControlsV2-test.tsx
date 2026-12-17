@@ -223,6 +223,40 @@ describe('VideoControlsV2', () => {
         });
     });
 
+    describe('fullscreen', () => {
+        test('should render the fullscreen button last in the right group of the bar when fullscreen is in the controls bar', () => {
+            render(<VideoControlsV2 {...defaultProps} isFullscreenInControlsBar />);
+
+            const rightGroup = document.querySelector('.bp-VideoControlsV2-group--right');
+            expect(rightGroup?.lastElementChild).toBe(screen.getByTitle('Enter fullscreen'));
+            expect(document.querySelector('.bp-VideoFullscreenButton')).not.toBeInTheDocument();
+        });
+
+        test('should render the Blueprint fullscreen button last in the right group of the bar when fullscreen is in the controls bar', () => {
+            render(<VideoControlsV2 {...defaultProps} isFullscreenInControlsBar isBlueprintEnabled />, {
+                wrapper: BlueprintProviders,
+            });
+
+            const rightGroup = document.querySelector('.bp-VideoControlsV2-group--right');
+            expect(rightGroup?.lastElementChild).toBe(screen.getByRole('button', { name: 'Enter fullscreen' }));
+        });
+
+        test('should separate the fullscreen button from the annotation controls when fullscreen is in the controls bar', () => {
+            render(<VideoControlsV2 {...defaultProps} hasRegion isFullscreenInControlsBar videoAnnotationsEnabled />);
+
+            const fullscreenButton = screen.getByTitle('Enter fullscreen');
+            expect(fullscreenButton.previousElementSibling).toHaveClass('bp-VideoControlsV2-divider');
+        });
+
+        test('should keep the fullscreen button over the video when fullscreen is not in the controls bar', () => {
+            render(<VideoControlsV2 {...defaultProps} />);
+
+            const rightGroup = document.querySelector('.bp-VideoControlsV2-group--right');
+            expect(rightGroup).not.toContainElement(screen.getByTitle('Enter fullscreen'));
+            expect(screen.getByTitle('Enter fullscreen')).toHaveClass('bp-VideoFullscreenButton');
+        });
+    });
+
     describe('volume controls', () => {
         test('should render volume and respond to mute click', async () => {
             const user = userEvent.setup();

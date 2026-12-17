@@ -118,6 +118,7 @@ export const AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES = 'aiTranscriptionForVideoSubt
 export const AUDIO_PLAYER_V2 = 'audioPlayerV2.enabled';
 export const AUDIO_PLAYER_V2_RESIN_FEATURE = 'audioPlayerV2';
 export const DXF_PREVIEW = 'dxfPreview.enabled';
+export const FULLSCREEN_IN_CONTROLS_BAR = 'fullscreenInControlsBar.enabled';
 export const IMAGE_NAVIGATION_TRANSITION = 'imageNavigationTransition.enabled';
 export const USE_FILMSTRIP_V2 = 'useFilmstripV2.enabled';
 export const VIDEO_PLAYER_V2 = 'videoPlayerV2.enabled';
