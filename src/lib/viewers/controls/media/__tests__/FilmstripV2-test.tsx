@@ -292,6 +292,30 @@ describe('FilmstripV2', () => {
             expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
         });
 
+        test('should request the sheet when the manifest finishes loading while the card is shown', () => {
+            const sheets = getSheets();
+            const { rerender } = render(<FilmstripV2 aspectRatio={1} isShown sheets={sheets} time={83} />);
+
+            expect(screen.getByTestId('bp-FilmstripV2-crawler')).toBeInTheDocument();
+            expect(sheets.requestSheetAt).toHaveBeenCalledTimes(1);
+
+            sheets.manifest = {
+                columns: 8,
+                duration: 600,
+                frame_height: 90,
+                frames_per_sheet: 64,
+                interval: 1,
+                rows: 8,
+                sheet_duration: 64,
+                sheets: 10,
+                version: 2,
+            };
+            rerender(<FilmstripV2 aspectRatio={1} isShown sheets={sheets} time={83} />);
+
+            expect(sheets.requestSheetAt).toHaveBeenCalledTimes(2);
+            expect(sheets.requestSheetAt).toHaveBeenLastCalledWith(83);
+        });
+
         test('should show no thumbnail and no loading state for a sheet the loader gave up on', () => {
             const sheets = getSheets();
             (sheets.isSheetUnavailableAt as jest.Mock).mockImplementation(time => time >= 64);

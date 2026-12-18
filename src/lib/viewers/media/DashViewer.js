@@ -4,6 +4,7 @@ import {
     AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES,
     MEDIA_STATIC_ASSETS_VERSION,
     PRELOAD_REP_NAME,
+    STATUS_ERROR,
     STATUS_NONE,
     STATUS_PENDING,
     STATUS_SUCCESS,
@@ -1357,6 +1358,11 @@ class DashViewer extends VideoBaseViewer {
         this.filmstripV2Loader = loader;
         this.filmstripV2PreloadConcurrency = preloadConcurrency;
 
+        // Show the hover card's loading state while filmstrip_v2 converts or loads its manifest
+        if (!this.hasLegacyFilmstrip && getRepState(filmstrip) !== STATUS_ERROR) {
+            this.renderUI();
+        }
+
         this.filmstripPromise = loader
             .load()
             .then(manifest => {
@@ -1366,6 +1372,7 @@ class DashViewer extends VideoBaseViewer {
 
                 if (!manifest) {
                     this.fallBackToLegacyFilmstrip(loader.unavailableReason);
+                    this.renderUI();
                     return;
                 }
 
@@ -1380,6 +1387,22 @@ class DashViewer extends VideoBaseViewer {
             .catch(err => {
                 console.warn('FilmstripV2 load failed', err); // eslint-disable-line no-console
             });
+    }
+
+    /**
+     * Returns the filmstrip_v2 loader for the hover card once ready, or while it is still converting and loading its
+     * manifest without a legacy filmstrip already active.
+     *
+     * @private
+     * @return {FilmstripV2Loader|undefined}
+     */
+    getFilmstripV2Sheets() {
+        const loader = this.filmstripV2Loader;
+        if (!loader || loader.unavailableReason) {
+            return undefined;
+        }
+
+        return loader.manifest || !this.hasLegacyFilmstrip ? loader : undefined;
     }
 
     /**
@@ -2140,7 +2163,7 @@ class DashViewer extends VideoBaseViewer {
             durationTime: this.mediaEl.duration,
             experiences: this.experiences,
             filmstripInterval: this.filmstripInterval,
-            filmstripSheets: this.filmstripV2Loader?.manifest ? this.filmstripV2Loader : undefined,
+            filmstripSheets: this.getFilmstripV2Sheets(),
             filmstripUrl: this.filmstripUrl,
             fps: this.getFps(),
             guide: this.selectedGuide,
