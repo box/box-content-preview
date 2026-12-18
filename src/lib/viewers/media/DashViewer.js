@@ -379,8 +379,11 @@ class DashViewer extends VideoBaseViewer {
             },
             streaming: {
                 ...(this.isSeekPreviewEnabled() && {
-                    bufferBehind: isIOS ? IOS_BUFFER_BEHIND : BUFFER_BEHIND,
+                    bufferBehind: BUFFER_BEHIND,
                     segmentPrefetchLimit: SEGMENT_PREFETCH_LIMIT,
+                }),
+                ...(isIOS && {
+                    bufferBehind: IOS_BUFFER_BEHIND,
                 }),
                 bufferingGoal: isIOS ? IOS_MAX_BUFFER : MAX_BUFFER,
                 retryParameters: {

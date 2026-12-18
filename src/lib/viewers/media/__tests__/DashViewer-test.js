@@ -459,6 +459,29 @@ describe('lib/viewers/media/DashViewer', () => {
                     streaming: sinon.match({
                         bufferBehind: 20,
                         bufferingGoal: 20,
+                        segmentPrefetchLimit: 2,
+                    }),
+                }),
+            );
+            stubs.mockPlayer.expects('load').returns(new Promise(() => {}));
+
+            dash.loadDashPlayer();
+
+            stubs.mockPlayer.verify();
+            Browser.isIOS.mockRestore();
+        });
+
+        test('should still apply iOS bufferBehind limit when seek preview is disabled', () => {
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(true);
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(false);
+            jest.spyOn(shaka, 'Player').mockReturnValue(dash.player);
+            stubs.mockPlayer.expects('configure').withArgs(
+                sinon.match({
+                    abr: { enabled: true },
+                    streaming: sinon.match({
+                        bufferBehind: 20,
+                        bufferingGoal: 20,
+                        segmentPrefetchLimit: undefined,
                     }),
                 }),
             );
