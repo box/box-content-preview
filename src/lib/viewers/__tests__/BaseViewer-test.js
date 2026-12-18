@@ -441,6 +441,31 @@ describe('lib/viewers/BaseViewer', () => {
         });
     });
 
+    describe('fetchContentAsBlob()', () => {
+        test('should fetch content with auth headers and return the blob', async () => {
+            const mockBlob = new Blob(['test'], { type: 'text/csv' });
+            const mockHeaders = { Authorization: 'Bearer token' };
+
+            jest.spyOn(base, 'appendAuthHeader').mockReturnValue(mockHeaders);
+            base.api = { get: jest.fn().mockResolvedValue(mockBlob) };
+
+            const result = await base.fetchContentAsBlob('https://example.com/content');
+
+            expect(base.api.get).toBeCalledWith('https://example.com/content', { type: 'blob', headers: mockHeaders });
+            expect(result).toBe(mockBlob);
+        });
+
+        test('should wrap content that is not a blob', async () => {
+            jest.spyOn(base, 'appendAuthHeader').mockReturnValue({});
+            base.api = { get: jest.fn().mockResolvedValue('a,b') };
+
+            const result = await base.fetchContentAsBlob('https://example.com/content');
+
+            expect(result).toBeInstanceOf(Blob);
+            expect(result.size).toBe(3);
+        });
+    });
+
     describe('fetchContentAsBlobUrl()', () => {
         test('should fetch content with auth headers and return a blob URL', async () => {
             const mockBlob = new Blob(['test'], { type: 'image/png' });

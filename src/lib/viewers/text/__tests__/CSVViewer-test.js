@@ -1,9 +1,9 @@
 import { createRoot } from 'react-dom/client';
 import createReactClass from 'create-react-class';
-import Papa from '../../../../third-party/text/2.65.0/papaparse.min.js';
+import Papa from '../../../../third-party/text/3.169.0/papaparse.min.js';
 import Api from '../../../api';
 import BaseViewer from '../../BaseViewer';
-import CSVViewer from '../CSVViewer';
+import CSVViewer, { detectDelimiter } from '../CSVViewer';
 import TextBaseViewer from '../TextBaseViewer';
 import { TEXT_STATIC_ASSETS_VERSION } from '../../../constants';
 import { VIEWER_EVENT } from '../../../events';
@@ -19,6 +19,7 @@ jest.mock('react-dom/client', () => ({
 
 describe('lib/viewers/text/CSVViewer', () => {
     const setupFunc = BaseViewer.prototype.setup;
+    const realPapaParse = Papa.parse.bind(Papa);
 
     beforeAll(() => {
         global.Papa = Papa;
@@ -128,7 +129,8 @@ describe('lib/viewers/text/CSVViewer', () => {
 
             const blobUrl = 'blob:csv';
             jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('csvUrl');
-            jest.spyOn(csv, 'fetchContentAsBlobUrl').mockResolvedValue(blobUrl);
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n']));
+            URL.createObjectURL.mockReturnValue(blobUrl);
 
             return csv.load().then(() => {
                 expect(window.Papa.parse).toBeCalledWith(
@@ -150,7 +152,8 @@ describe('lib/viewers/text/CSVViewer', () => {
             csv.options.sharedLink = 'sharedLink';
             csv.options.sharedLinkPassword = 'sharedLinkPassword';
             jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('csvUrl');
-            jest.spyOn(csv, 'fetchContentAsBlobUrl').mockResolvedValue('blob:csv');
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n']));
+            URL.createObjectURL.mockReturnValue('blob:csv');
             jest.spyOn(csv, 'startLoadTimer');
 
             return csv.load().then(() => {
@@ -158,21 +161,59 @@ describe('lib/viewers/text/CSVViewer', () => {
             });
         });
 
-        test('should use fetchContentAsBlobUrl and pass blob URL to PapaParse', () => {
+        test('should not create a blob URL or parse if the viewer is destroyed while the content loads', () => {
+            Object.defineProperty(TextBaseViewer.prototype, 'load', { value: jest.fn() });
+            jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('csvUrl');
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n']));
+            jest.spyOn(csv, 'isDestroyed').mockReturnValue(true);
+
+            return csv.load().then(() => {
+                expect(URL.createObjectURL).not.toBeCalled();
+                expect(window.Papa.parse).not.toBeCalled();
+                expect(csv.blobUrl).toBeUndefined();
+            });
+        });
+
+        test('should not create a blob URL or parse if the viewer is destroyed while detecting the delimiter', () => {
+            Object.defineProperty(TextBaseViewer.prototype, 'load', { value: jest.fn() });
+            jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('csvUrl');
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(new Blob(['a,b\n1,2\n']));
+            jest.spyOn(csv, 'isDestroyed').mockReturnValueOnce(false).mockReturnValue(true);
+
+            return csv.load().then(() => {
+                expect(URL.createObjectURL).not.toBeCalled();
+                expect(csv.blobUrl).toBeUndefined();
+                expect(window.Papa.parse).not.toBeCalledWith(
+                    expect.anything(),
+                    expect.objectContaining({ download: true }),
+                );
+            });
+        });
+
+        test('should fetch the original blob, detect the delimiter, and pass both to PapaParse', () => {
             Object.defineProperty(TextBaseViewer.prototype, 'load', { value: jest.fn() });
             const contentUrl = 'someContentUrl';
             const blobUrl = 'blob:http://localhost/abc123';
+            const blob = new Blob(['id,name,status,notes;owner;team\n1,Alice,open,follow up;Sam;QA\n'], {
+                type: 'text/csv',
+            });
 
+            window.Papa.parse.mockImplementation((input, config) =>
+                config && config.download ? undefined : realPapaParse(input, config),
+            );
             jest.spyOn(csv, 'createContentUrlV2').mockReturnValue(contentUrl);
-            jest.spyOn(csv, 'fetchContentAsBlobUrl').mockResolvedValue(blobUrl);
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(blob);
+            URL.createObjectURL.mockReturnValue(blobUrl);
 
             return csv.load().then(() => {
                 expect(csv.createContentUrlV2).toBeCalled();
-                expect(csv.fetchContentAsBlobUrl).toBeCalledWith(contentUrl);
+                expect(csv.fetchContentAsBlob).toBeCalledWith(contentUrl);
+                expect(URL.createObjectURL).toBeCalledWith(blob);
                 expect(csv.blobUrl).toBe(blobUrl);
                 expect(window.Papa.parse).toBeCalledWith(
                     blobUrl,
                     expect.objectContaining({
+                        delimiter: ',',
                         download: true,
                         error: expect.any(Function),
                         complete: expect.any(Function),
@@ -180,6 +221,104 @@ describe('lib/viewers/text/CSVViewer', () => {
                     }),
                 );
             });
+        });
+
+        test('should omit delimiter when detection cannot infer one', () => {
+            Object.defineProperty(TextBaseViewer.prototype, 'load', { value: jest.fn() });
+            const blobUrl = 'blob:http://localhost/single-col';
+            const blob = new Blob(['name\nAlice\nBob\n'], { type: 'text/csv' });
+
+            window.Papa.parse.mockImplementation((input, config) =>
+                config && config.download ? undefined : realPapaParse(input, config),
+            );
+            jest.spyOn(csv, 'createContentUrlV2').mockReturnValue('singleColUrl');
+            jest.spyOn(csv, 'fetchContentAsBlob').mockResolvedValue(blob);
+            URL.createObjectURL.mockReturnValue(blobUrl);
+
+            return csv.load().then(() => {
+                const downloadCall = window.Papa.parse.mock.calls.find(([, config]) => config && config.download);
+                expect(downloadCall[0]).toBe(blobUrl);
+                expect(downloadCall[1].delimiter).toBeUndefined();
+            });
+        });
+    });
+
+    describe('detectDelimiter()', () => {
+        test.each`
+            name                                 | rows
+            ${'semicolons in every row'}         | ${['id,name,status,notes;owner;team', '1,Alice,open,follow up;Sam;QA']}
+            ${'quoted semicolons in each value'} | ${['id,note', '1,"a;b;c"', '2,"d;e;f"']}
+        `(
+            'should keep the comma delimiter for $name regardless of trailing line breaks while preserving trailing rows',
+            async ({ rows }) => {
+                const endings = ['', '\n', '\r\n', '\n'.repeat(65), '\r\n'.repeat(1500)];
+                const results = await Promise.all(
+                    endings.map(async ending => {
+                        const lineBreak = ending.startsWith('\r\n') ? '\r\n' : '\n';
+                        const content = rows.join(lineBreak) + ending;
+                        const delimiter = await detectDelimiter(new Blob([content]));
+                        const parsed = Papa.parse(content, delimiter ? { delimiter } : {});
+                        return { delimiter: parsed.meta.delimiter, rowCount: parsed.data.length };
+                    }),
+                );
+
+                expect(results.map(r => r.delimiter)).toEqual([',', ',', ',', ',', ',']);
+                // Trailing empty rows remain intact because row display is separate from delimiter scoring
+                expect(results.map(r => r.rowCount)).toEqual([
+                    rows.length,
+                    rows.length + 1,
+                    rows.length + 1,
+                    rows.length + 65,
+                    rows.length + 1500,
+                ]);
+            },
+        );
+
+        test.each`
+            name                                   | content                                    | expected
+            ${'semicolon CSV with decimal commas'} | ${'item;price\napple;1,50\nbanana;2,75\n'} | ${';'}
+            ${'tab-separated values'}              | ${'a\tb\tc\n1\t2\t3\n'}                    | ${'\t'}
+            ${'pipe-separated values'}             | ${'a|b|c\n1|2|3\n'}                        | ${'|'}
+            ${'single-column content'}             | ${'name\nAlice\nBob\n'}                    | ${undefined}
+            ${'newline-only content'}              | ${'\n\n'}                                  | ${undefined}
+            ${'empty content'}                     | ${''}                                      | ${undefined}
+        `('should return $expected for $name', async ({ content, expected }) => {
+            expect(await detectDelimiter(new Blob([content]))).toBe(expected);
+        });
+
+        test('should detect delimiter from the prefix of a large CSV with at least 10 rows', async () => {
+            const content = 'id,name,notes;team\n1,Alice,a;b\n'.repeat(3000);
+            expect(content.length).toBeGreaterThan(64 * 1024);
+
+            expect(await detectDelimiter(new Blob([content]))).toBe(',');
+        });
+
+        test('should return undefined when a large CSV has fewer than 10 rows in the sampled prefix', async () => {
+            const content = `a,b,c;d,${'x'.repeat(50000)}\n1,2,3;4,${'y'.repeat(50000)}\n`;
+            expect(content.length).toBeGreaterThan(64 * 1024);
+
+            expect(await detectDelimiter(new Blob([content]))).toBeUndefined();
+        });
+
+        test('should resolve to undefined if reading the blob fails', async () => {
+            const readAsTextSpy = jest.spyOn(FileReader.prototype, 'readAsText').mockImplementation(function mockErr() {
+                this.onerror();
+            });
+
+            try {
+                expect(await detectDelimiter(new Blob(['a,b\n1,2\n']))).toBeUndefined();
+            } finally {
+                readAsTextSpy.mockRestore();
+            }
+        });
+
+        test('should parse repeated mid-field quoted segments without overflowing the call stack', async () => {
+            const content = `x"a,${'""a,'.repeat(20000)}`;
+            const delimiter = await detectDelimiter(new Blob([content]));
+            const parsed = Papa.parse(content, delimiter ? { delimiter } : {});
+
+            expect(parsed.data).toHaveLength(1);
+            expect(parsed.data[0]).toHaveLength(2);
         });
     });
 

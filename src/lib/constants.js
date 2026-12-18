@@ -140,7 +140,7 @@ export const DOC_STATIC_ASSETS_VERSION = '2.107.0';
 export const MEDIA_STATIC_ASSETS_VERSION = '3.25.0';
 export const MODEL3D_STATIC_ASSETS_VERSION = '1.12.0';
 export const SWF_STATIC_ASSETS_VERSION = '0.112.0';
-export const TEXT_STATIC_ASSETS_VERSION = '2.65.0';
+export const TEXT_STATIC_ASSETS_VERSION = '3.169.0';
 
 export const PREVIEW_SCRIPT_NAME = 'preview.js';
 
