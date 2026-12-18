@@ -73,8 +73,9 @@ jobs:
 
     e2e-tests:
         name: E2E Tests
-        # Repository secrets are not available to pull requests from forks, so E2E only runs for upstream branches.
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        # Temporarily disabled while updating E2E test credentials.
+        # Original condition: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: false
         runs-on: ubuntu-latest
         timeout-minutes: 30
         steps:
