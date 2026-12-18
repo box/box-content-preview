@@ -155,6 +155,15 @@ describe('lib/viewers/media/MP4Viewer', () => {
 
             expect(mp4.emitFirstRenderMetric).toHaveBeenCalled();
         });
+
+        test('should resume user-requested play via resumeUserRequestedPlay so rejected play recovers', () => {
+            jest.spyOn(mp4, 'resumeUserRequestedPlay').mockImplementation();
+            mp4.userRequestedPlay = true;
+
+            mp4.loadeddataHandler();
+
+            expect(mp4.resumeUserRequestedPlay).toHaveBeenCalled();
+        });
     });
 
     describe('load()', () => {

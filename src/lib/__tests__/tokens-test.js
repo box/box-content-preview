@@ -100,5 +100,9 @@ describe('lib/tokens', () => {
                     expect(err).toBeInstanceOf(Error);
                 });
         });
+        test('should reject when the token service function rejects', async () => {
+            const serviceError = new Error('token service offline');
+            await expect(getTokens('123', () => Promise.reject(serviceError))).rejects.toBe(serviceError);
+        });
     });
 });

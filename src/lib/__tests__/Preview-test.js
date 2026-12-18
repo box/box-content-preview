@@ -1640,6 +1640,26 @@ describe('lib/Preview', () => {
             });
         });
 
+        test('should ignore stale getTokens rejections after a newer load starts', async () => {
+            let rejectFirst;
+            const firstTokenPromise = new Promise((_, reject) => {
+                rejectFirst = reject;
+            });
+            stubs.getTokens.mockReturnValueOnce(firstTokenPromise).mockReturnValueOnce(Promise.resolve({ 2: 'token-b' }));
+            stubs.handleFetchError = jest.spyOn(preview, 'handleFetchError').mockImplementation();
+            preview.previewOptions.token = 'token';
+
+            preview.load('1');
+            preview.load('2');
+
+            rejectFirst(new Error('stale token failure'));
+            await flushPromises();
+
+            expect(stubs.handleFetchError).not.toHaveBeenCalled();
+            expect(stubs.handleTokenResponse).toHaveBeenCalledTimes(1);
+            expect(stubs.handleTokenResponse).toHaveBeenCalledWith({ 2: 'token-b' });
+        });
+
         test('should load response interceptor if an option', () => {
             preview.options.responseInterceptor = jest.fn();
 
@@ -2468,6 +2488,25 @@ describe('lib/Preview', () => {
             expect(stubs.loadFromServer).toHaveBeenCalled();
         });
 
+        test('should defer mounting MP4Viewer and refresh from server when skipServerUpdate and browser can play DASH but cached video only has mp4', () => {
+            jest.spyOn(Browser, 'canPlayDash').mockReturnValue(true);
+            jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+            preview.options.skipServerUpdate = true;
+            preview.file = {
+                id: '123',
+                extension: 'mp4',
+                representations: {
+                    entries: [{ representation: 'mp4', content: { url_template: 'https://example.com/mp4' } }],
+                },
+            };
+
+            preview.loadFromCache();
+
+            expect(stubs.loadViewer).not.toHaveBeenCalled();
+            expect(stubs.loadFromServer).toHaveBeenCalled();
+        });
+
         test('should refresh the file from the server to update the cache', () => {
             preview.loadFromCache();
             expect(preview.loadFromServer).toHaveBeenCalled();
@@ -2524,6 +2563,156 @@ describe('lib/Preview', () => {
             expect(stubs.handleFetchError).not.toHaveBeenCalled();
         });
 
+        test('should fall back to loadViewer when file-info fails after deferring a playable cached video', async () => {
+            stubs.get.mockReturnValue(Promise.reject(new Error('network')));
+            stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
+            preview.viewer = undefined;
+            preview.deferredDashRefreshLoadId = preview.loadId;
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+            preview.loadFromServer();
+            await flushPromises();
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(preview.deferredDashRefreshLoadId).toBeNull();
+            expect(stubs.handleFetchError).not.toHaveBeenCalled();
+        });
+
+        test('should route fallback loadViewer errors to triggerError after a failed deferred DASH refresh', async () => {
+            stubs.get.mockReturnValue(Promise.reject(new Error('network')));
+            const viewerError = new PreviewError(ERROR_CODE.NOT_DOWNLOADABLE, 'not downloadable');
+            stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation(() => {
+                throw viewerError;
+            });
+            stubs.triggerError = jest.spyOn(preview, 'triggerError').mockImplementation();
+            preview.viewer = undefined;
+            preview.deferredDashRefreshLoadId = preview.loadId;
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+            preview.loadFromServer();
+            await flushPromises();
+
+            expect(stubs.triggerError).toHaveBeenCalledWith(viewerError);
+            expect(stubs.handleFetchError).not.toHaveBeenCalled();
+        });
+
+        test('should ignore a stale deferred DASH refresh rejection from an earlier load', async () => {
+            let rejectFirst;
+            const firstRequest = new Promise((_, reject) => {
+                rejectFirst = reject;
+            });
+            let resolveSecond;
+            const secondRequest = new Promise(resolve => {
+                resolveSecond = resolve;
+            });
+            stubs.get.mockReturnValueOnce(firstRequest).mockReturnValueOnce(secondRequest);
+            stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+            preview.viewer = undefined;
+            preview.loadId = 1;
+            preview.deferredDashRefreshLoadId = 1;
+            preview.loadFromServer();
+
+            // Simulate navigating to a second cached MP4 video before the first request settles
+            preview.loadId = 2;
+            preview.deferredDashRefreshLoadId = 2;
+            preview.loadFromServer();
+
+            rejectFirst(new Error('network'));
+            await flushPromises();
+
+            expect(stubs.loadViewer).not.toHaveBeenCalled();
+            expect(preview.deferredDashRefreshLoadId).toBe(2);
+            expect(stubs.handleFetchError).not.toHaveBeenCalled();
+
+            resolveSecond({
+                id: '2',
+                file_version: { id: '20', sha1: 'same' },
+                representations: { entries: [{ representation: 'dash' }] },
+            });
+            await flushPromises();
+
+            expect(stubs.handleFileInfoResponse).toHaveBeenCalled();
+        });
+
+        test('should fall back to cached viewer when a deferred DASH refresh times out', () => {
+            jest.useFakeTimers();
+            try {
+                stubs.get.mockReturnValue(new Promise(() => {}));
+                stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
+                preview.viewer = undefined;
+                preview.deferredDashRefreshLoadId = preview.loadId;
+                jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+                preview.loadFromServer();
+                expect(stubs.loadViewer).not.toHaveBeenCalled();
+
+                jest.advanceTimersByTime(5000);
+
+                expect(stubs.loadViewer).toHaveBeenCalled();
+                expect(preview.deferredDashRefreshLoadId).toBeNull();
+            } finally {
+                jest.useRealTimers();
+            }
+        });
+
+        test('should resolve previewOptions.token before refreshing when options.token was cleared by skipServerUpdate', async () => {
+            const tokenFn = jest.fn().mockResolvedValue({ file_1: 'resolved-token' });
+            const getRequestHeadersSpy = jest.spyOn(preview, 'getRequestHeaders');
+            preview.options.token = undefined;
+            preview.previewOptions = { token: tokenFn };
+
+            preview.loadFromServer();
+            await flushPromises();
+
+            expect(tokenFn).toHaveBeenCalledWith(['file_1']);
+            expect(preview.options.token).toBe('resolved-token');
+            expect(getRequestHeadersSpy).toHaveBeenCalledWith('resolved-token');
+            expect(stubs.get).toHaveBeenCalled();
+        });
+
+        test('should fall back to cached viewer if token service rejects during deferred DASH refresh', async () => {
+            stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
+            preview.viewer = undefined;
+            preview.options.token = undefined;
+            preview.previewOptions = { token: () => Promise.reject(new Error('offline')) };
+            preview.deferredDashRefreshLoadId = preview.loadId;
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+            preview.loadFromServer();
+            await flushPromises();
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(preview.deferredDashRefreshLoadId).toBeNull();
+            expect(stubs.handleFetchError).not.toHaveBeenCalled();
+        });
+
+        test('should fall back to cached viewer when deferred DASH response has a mismatched file version', async () => {
+            stubs.get.mockReturnValue(
+                Promise.resolve({
+                    id: '1',
+                    file_version: { id: 'v2', sha1: 'new' },
+                    representations: { entries: [{ representation: 'dash' }] },
+                }),
+            );
+            stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
+            preview.viewer = undefined;
+            preview.file = {
+                id: '1',
+                file_version: { id: 'v1', sha1: 'old' },
+                representations: { entries: [{ representation: 'mp4' }] },
+            };
+            preview.deferredDashRefreshLoadId = preview.loadId;
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+            preview.loadFromServer();
+            await flushPromises();
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(preview.deferredDashRefreshLoadId).toBeNull();
+        });
+
         test('should call handleFetchError when file-info fails and no playable viewer is showing', async () => {
             const error = new Error('network');
             stubs.get.mockReturnValue(Promise.reject(error));
@@ -2565,6 +2754,18 @@ describe('lib/Preview', () => {
                 },
             };
             preview.fileVersions = {};
+        });
+
+        test('should load the viewer when cached file is valid and sha1 matches after deferring for DASH refresh', () => {
+            stubs.getCachedFile.mockReturnValue(stubs.file);
+            stubs.loadViewer.mockImplementation();
+            preview.deferredDashRefreshLoadId = preview.loadId;
+
+            preview.handleFileInfoResponse(stubs.file);
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(preview.deferredDashRefreshLoadId).toBeNull();
+            expect(stubs.reload).not.toHaveBeenCalled();
         });
 
         test('should normalize the file version object from server if previewing a file verison', () => {

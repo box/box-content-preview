@@ -103,6 +103,7 @@ const MS_IN_S = 1000; // ms in a sec
 // Longest believable load. Well past the 3m viewer load timeout plus a slow conversion, but far below the
 // hours or days a load "takes" when the device sleeps mid-load and the clock keeps running.
 const MAX_LOAD_TIME_MS = 10 * 60 * MS_IN_S;
+const DEFERRED_DASH_REFRESH_TIMEOUT_MS = 5000;
 const SUPPORT_URL = 'https://support.box.com';
 
 const CARET_KEYS = ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp'];
@@ -167,6 +168,15 @@ class Preview extends EventEmitter {
     /** @property {number} - Reference to preview retry timeout */
     retryTimeout;
 
+    /** @property {number} - Monotonic ID incremented per load/destroy to ignore stale file-info responses */
+    loadId = 0;
+
+    /** @property {number|null} - Load ID whose viewer mount was deferred while refreshing for a DASH rep */
+    deferredDashRefreshLoadId = null;
+
+    /** @property {number} - Bounded timeout handle for falling back to cached MP4 during deferred DASH refresh */
+    dashRefreshTimeout;
+
     /** @property {HTMLElement} - Preview DOM container */
     container;
 
@@ -226,6 +236,9 @@ class Preview extends EventEmitter {
      */
     destroy() {
         clearTimeout(this.retryTimeout);
+        clearTimeout(this.dashRefreshTimeout);
+        this.loadId += 1;
+        this.deferredDashRefreshLoadId = null;
 
         // Log all load metrics
         this.emitLoadMetrics();
@@ -998,9 +1011,20 @@ class Preview extends EventEmitter {
             this.handleTokenResponse({});
         } else {
             // Fetch access tokens before proceeding
+            const requestLoadId = this.loadId;
             getTokens(this.file.id, this.previewOptions.token)
-                .then(this.handleTokenResponse)
-                .catch(this.handleFetchError);
+                .then(tokenMap => {
+                    if (!this.open || requestLoadId !== this.loadId) {
+                        return;
+                    }
+                    this.handleTokenResponse(tokenMap);
+                })
+                .catch(err => {
+                    if (!this.open || requestLoadId !== this.loadId) {
+                        return;
+                    }
+                    this.handleFetchError(err);
+                });
         }
     }
 
@@ -1355,6 +1379,7 @@ class Preview extends EventEmitter {
         this.logger.setCached();
 
         const needsVideoReps = this.isVideoFileByExtension() && !this.hasPlayableVideoReps(this.file);
+        const needsDashRep = this.canUseDash() && this.isVideoFileByExtension() && !this.hasDashRep(this.file);
         const needsTranscriptionRep =
             isFeatureEnabled(this.options.features, AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES) &&
             this.isVideoFileByExtension() &&
@@ -1364,19 +1389,47 @@ class Preview extends EventEmitter {
             this.isFilmstripV2Enabled() &&
             this.isVideoFileByExtension() &&
             !this.hasFilmstripV2Rep(this.file);
-        // Captions are optional — do not treat a missing extracted_text rep like missing
+        // Captions are optional; do not treat a missing extracted_text rep like missing
         // dash/mp4. skipServerUpdate still skips this refresh; default reopen already
         // calls loadFromServer() because skipServerUpdate is false.
         const needsServerRefresh =
-            !this.options.skipServerUpdate || needsVideoReps || needsTranscriptionRep || needsFilmstripV2Rep;
+            !this.options.skipServerUpdate ||
+            needsVideoReps ||
+            needsDashRep ||
+            needsTranscriptionRep ||
+            needsFilmstripV2Rep;
 
-        // Play from cache immediately. Default reopen still refreshes file info in the
-        // background; handleFileInfoResponse then updates the live viewer if extracted_text
-        // arrived. A failed captions-only refresh must not uncache or destroy playback.
-        this.loadViewer();
+        // Avoid mounting MP4Viewer (which downloads the full MP4 blob) when this browser supports
+        // DASH but the cached file only has mp4 (e.g. from an older host lacking ManagedMediaSource
+        // detection). Keep immediate mount when only Instant Preview (jpg) is cached.
+        const shouldDeferForDash = needsDashRep && !needsVideoReps;
+        this.deferredDashRefreshLoadId = shouldDeferForDash ? this.loadId : null;
+        if (!shouldDeferForDash) {
+            this.loadViewer();
+        }
 
         if (needsServerRefresh) {
             this.loadFromServer();
+        }
+    }
+
+    /**
+     * Mounts the cached fallback viewer after a deferred DASH refresh fails or times out,
+     * routing viewer-construction errors through triggerError() instead of rejecting unhandled.
+     *
+     * @private
+     * @return {void}
+     */
+    loadFallbackViewer() {
+        try {
+            this.loadViewer();
+        } catch (err) {
+            const error =
+                err instanceof PreviewError
+                    ? err
+                    : new PreviewError(ERROR_CODE.LOAD_VIEWER, __('error_refresh'), {}, err.message);
+
+            this.triggerError(error);
         }
     }
 
@@ -1399,18 +1452,92 @@ class Preview extends EventEmitter {
         };
 
         const fileVersionId = this.getFileOption(this.file.id, FILE_OPTION_FILE_VERSION_ID) || '';
+        const requestLoadId = this.loadId;
+        const isDeferredForDash = this.deferredDashRefreshLoadId === requestLoadId;
+
+        if (isDeferredForDash) {
+            clearTimeout(this.dashRefreshTimeout);
+            this.dashRefreshTimeout = setTimeout(() => {
+                if (
+                    !this.open ||
+                    requestLoadId !== this.loadId ||
+                    this.deferredDashRefreshLoadId !== requestLoadId ||
+                    this.viewer ||
+                    !this.hasPlayableVideoReps(this.file)
+                ) {
+                    return;
+                }
+                this.deferredDashRefreshLoadId = null;
+                this.loadFallbackViewer();
+            }, DEFERRED_DASH_REFRESH_TIMEOUT_MS);
+        }
 
         const tag = Timer.createTag(this.file.id, LOAD_METRIC.fileInfoTime);
         Timer.start(tag);
 
         const fileInfoUrl = appendQueryParams(getURL(this.file.id, fileVersionId, apiHost), params);
-        this.api
-            .get(fileInfoUrl, { headers: this.getRequestHeaders() })
-            .then(this.handleFileInfoResponse)
+        // When show(fileObject, token, { skipServerUpdate: true }) enters load() via the offline
+        // shortcut, handleTokenResponse({}) clears options.token even though the caller supplied a
+        // token. Resolve it here before refreshing from the server while keeping token-free offline
+        // fallbacks intact when no token was provided.
+        const needsTokenResolution = !this.options.token && Boolean(this.previewOptions.token);
+        const fileInfoRequest = needsTokenResolution
+            ? getTokens(this.file.id, this.previewOptions.token).then(tokenMap => {
+                  if (!this.open || requestLoadId !== this.loadId) {
+                      return undefined;
+                  }
+                  const resolvedToken = tokenMap[this.file.id];
+                  this.options.token = resolvedToken;
+                  return this.api.get(fileInfoUrl, { headers: this.getRequestHeaders(resolvedToken) });
+              })
+            : this.api.get(fileInfoUrl, { headers: this.getRequestHeaders() });
+
+        fileInfoRequest
+            .then(response => {
+                if (!this.open || requestLoadId !== this.loadId) {
+                    return;
+                }
+                if (!response && isDeferredForDash && this.deferredDashRefreshLoadId === requestLoadId) {
+                    clearTimeout(this.dashRefreshTimeout);
+                    if (this.hasPlayableVideoReps(this.file)) {
+                        this.deferredDashRefreshLoadId = null;
+                        this.loadFallbackViewer();
+                    }
+                    return;
+                }
+                this.handleFileInfoResponse(response);
+                // If handleFileInfoResponse() ignored the response (e.g. cached v1 vs server v2),
+                // release the deferred fallback immediately instead of leaving the loading screen stuck.
+                if (
+                    isDeferredForDash &&
+                    this.deferredDashRefreshLoadId === requestLoadId &&
+                    !this.viewer &&
+                    this.hasPlayableVideoReps(this.file)
+                ) {
+                    clearTimeout(this.dashRefreshTimeout);
+                    this.deferredDashRefreshLoadId = null;
+                    this.loadFallbackViewer();
+                }
+            })
             .catch(err => {
+                if (requestLoadId !== this.loadId) {
+                    return;
+                }
+                clearTimeout(this.dashRefreshTimeout);
                 // Captions are optional. If a cache-hit viewer is already playing dash/mp4,
                 // a failed background file-info refresh must not uncache or triggerError.
                 if (this.viewer && this.hasPlayableVideoReps(this.file)) {
+                    return;
+                }
+                // If we deferred MP4Viewer to request a DASH rep and the refresh failed, fall back
+                // to the cached playable representation rather than failing the preview.
+                if (
+                    isDeferredForDash &&
+                    this.deferredDashRefreshLoadId === requestLoadId &&
+                    this.hasPlayableVideoReps(this.file)
+                ) {
+                    this.deferredDashRefreshLoadId = null;
+                    this.loadFallbackViewer();
                     return;
                 }
                 this.handleFetchError(err);
@@ -1494,7 +1621,14 @@ class Preview extends EventEmitter {
             return;
         }
 
+        clearTimeout(this.dashRefreshTimeout);
+
         try {
+            const wasDeferredForDashRefresh = this.deferredDashRefreshLoadId === this.loadId;
+            if (wasDeferredForDashRefresh) {
+                this.deferredDashRefreshLoadId = null;
+            }
+
             // Set current file to file data from server and update file in logger
             this.file = file;
             this.logger.setFile(file);
@@ -1542,8 +1676,9 @@ class Preview extends EventEmitter {
 
             // Should load viewer for first time if:
             //   - File isn't cached OR
-            //   - Cached file doesn't have a valid structure
-            if (!cachedFile || !checkFileValid(cachedFile)) {
+            //   - Cached file doesn't have a valid structure OR
+            //   - Cache-hit load deferred mounting MP4Viewer while fetching a DASH rep
+            if (!cachedFile || !checkFileValid(cachedFile) || wasDeferredForDashRefresh) {
                 this.loadViewer();
 
                 // Otherwise re-load viewer if:
@@ -1768,6 +1903,17 @@ class Preview extends EventEmitter {
      */
     canUseDash() {
         return Browser.canPlayDash() && !this.disabledViewers.Dash;
+    }
+
+    /**
+     * Returns true if file has a dash representation.
+     *
+     * @private
+     * @param {Object} file - File object
+     * @return {boolean}
+     */
+    hasDashRep(file) {
+        return Boolean(file?.representations?.entries?.some(e => e.representation === 'dash'));
     }
 
     /**

@@ -2,6 +2,7 @@
 import { setImmediate as flushImmediate } from 'timers';
 import noop from 'lodash/noop';
 import Api from '../../../api';
+import Browser from '../../../Browser';
 import DashViewer from '../DashViewer';
 import FilmstripV2Loader from '../filmstripV2';
 import PrefetchedFrameVideo from '../PrefetchedFrameVideo';
@@ -244,6 +245,36 @@ describe('lib/viewers/media/DashViewer', () => {
                 expect(dash.emit).not.toBeCalledWith(VIEWER_EVENT.load);
             });
         });
+
+        test('should attach media error listener on iOS', async () => {
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(true);
+            jest.spyOn(dash, 'loadAssets').mockResolvedValue();
+            jest.spyOn(dash, 'getRepStatus').mockReturnValue({ getPromise: () => Promise.resolve() });
+            jest.spyOn(dash, 'loadDashPlayer').mockImplementation();
+            jest.spyOn(dash, 'handleAssetAndRepLoad').mockImplementation();
+            jest.spyOn(dash, 'resetLoadTimeout').mockImplementation();
+            const addEventListenerSpy = jest.spyOn(dash.mediaEl, 'addEventListener');
+
+            await dash.load();
+
+            expect(addEventListenerSpy).toHaveBeenCalledWith('error', dash.handleMediaError);
+            Browser.isIOS.mockRestore();
+        });
+
+        test('should not attach iOS media error listener on non-iOS', async () => {
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(false);
+            jest.spyOn(dash, 'loadAssets').mockResolvedValue();
+            jest.spyOn(dash, 'getRepStatus').mockReturnValue({ getPromise: () => Promise.resolve() });
+            jest.spyOn(dash, 'loadDashPlayer').mockImplementation();
+            jest.spyOn(dash, 'handleAssetAndRepLoad').mockImplementation();
+            jest.spyOn(dash, 'resetLoadTimeout').mockImplementation();
+            const addEventListenerSpy = jest.spyOn(dash.mediaEl, 'addEventListener');
+
+            await dash.load();
+
+            expect(addEventListenerSpy).not.toHaveBeenCalledWith('error', dash.handleMediaError);
+            Browser.isIOS.mockRestore();
+        });
     });
 
     describe('prefetch()', () => {
@@ -405,14 +436,99 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(dash.startLoadTimer).toBeCalled();
         });
 
-        test('should load the player with the start time', () => {
+        test('should load the player with the start time and explicit DASH MIME type', () => {
             const START_TIME_IN_SECONDS = 3;
             dash.mediaUrl = 'url';
             dash.startTimeInSeconds = START_TIME_IN_SECONDS;
             jest.spyOn(shaka, 'Player').mockReturnValue(dash.player);
-            stubs.mockPlayer.expects('load').withArgs('url', START_TIME_IN_SECONDS).returns(Promise.resolve());
+            stubs.mockPlayer
+                .expects('load')
+                .withArgs('url', START_TIME_IN_SECONDS, 'application/dash+xml')
+                .returns(Promise.resolve());
 
             dash.loadDashPlayer();
+        });
+
+        test('should configure iOS-safe ABR and buffer goals when running on iOS', () => {
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(true);
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(true);
+            jest.spyOn(shaka, 'Player').mockReturnValue(dash.player);
+            stubs.mockPlayer.expects('configure').withArgs(
+                sinon.match({
+                    abr: { enabled: true },
+                    streaming: sinon.match({
+                        bufferBehind: 20,
+                        bufferingGoal: 20,
+                        segmentPrefetchLimit: 2,
+                    }),
+                }),
+            );
+            stubs.mockPlayer.expects('load').returns(new Promise(() => {}));
+
+            dash.loadDashPlayer();
+
+            stubs.mockPlayer.verify();
+            Browser.isIOS.mockRestore();
+        });
+
+        test('should still apply iOS bufferBehind limit when seek preview is disabled', () => {
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(true);
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(false);
+            jest.spyOn(shaka, 'Player').mockReturnValue(dash.player);
+            stubs.mockPlayer.expects('configure').withArgs(
+                sinon.match({
+                    abr: { enabled: true },
+                    streaming: sinon.match({
+                        bufferBehind: 20,
+                        bufferingGoal: 20,
+                        segmentPrefetchLimit: undefined,
+                    }),
+                }),
+            );
+            stubs.mockPlayer.expects('load').returns(new Promise(() => {}));
+
+            dash.loadDashPlayer();
+
+            stubs.mockPlayer.verify();
+            Browser.isIOS.mockRestore();
+        });
+
+        test('should apply iOS ABR and buffer settings on desktop-mode iPads', () => {
+            const origPlatform = Object.getOwnPropertyDescriptor(window.navigator, 'platform');
+            const origTouchPoints = Object.getOwnPropertyDescriptor(window.navigator, 'maxTouchPoints');
+            Object.defineProperty(window.navigator, 'platform', { value: 'MacIntel', configurable: true });
+            Object.defineProperty(window.navigator, 'maxTouchPoints', { value: 5, configurable: true });
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(false);
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(false);
+            jest.spyOn(shaka, 'Player').mockReturnValue(dash.player);
+            stubs.mockPlayer.expects('configure').withArgs(
+                sinon.match({
+                    abr: { enabled: true },
+                    streaming: sinon.match({
+                        bufferBehind: 20,
+                        bufferingGoal: 20,
+                        segmentPrefetchLimit: undefined,
+                    }),
+                }),
+            );
+            stubs.mockPlayer.expects('load').returns(new Promise(() => {}));
+
+            try {
+                dash.loadDashPlayer();
+                stubs.mockPlayer.verify();
+            } finally {
+                Browser.isIOS.mockRestore();
+                if (origPlatform) {
+                    Object.defineProperty(window.navigator, 'platform', origPlatform);
+                } else {
+                    delete window.navigator.platform;
+                }
+                if (origTouchPoints) {
+                    Object.defineProperty(window.navigator, 'maxTouchPoints', origTouchPoints);
+                } else {
+                    delete window.navigator.maxTouchPoints;
+                }
+            }
         });
     });
 
@@ -777,6 +893,42 @@ describe('lib/viewers/media/DashViewer', () => {
         });
     });
 
+    describe('handleMediaError()', () => {
+        beforeEach(() => {
+            jest.spyOn(dash, 'triggerError').mockImplementation();
+        });
+
+        test('should trigger a LOAD_MEDIA PreviewError for fatal HTMLMediaElement errors', () => {
+            dash.handleMediaError({
+                target: {
+                    error: {
+                        code: 3,
+                        message: 'PIPELINE_ERROR_DECODE',
+                    },
+                },
+            });
+
+            expect(dash.triggerError).toHaveBeenCalledTimes(1);
+            const [error] = dash.triggerError.mock.calls[0];
+            expect(error).toBeInstanceOf(PreviewError);
+            expect(error.code).toBe('error_load_media');
+            expect(error.details).toEqual({
+                error_code: 3,
+                error_message: 'PIPELINE_ERROR_DECODE',
+            });
+        });
+
+        test('should ignore MEDIA_ERR_ABORTED, missing errors, and calls after destroy', () => {
+            dash.handleMediaError({ target: { error: { code: 1, message: 'aborted' } } });
+            dash.handleMediaError({ target: {} });
+
+            jest.spyOn(dash, 'isDestroyed').mockReturnValue(true);
+            dash.handleMediaError({ target: { error: { code: 4, message: 'unsupported' } } });
+
+            expect(dash.triggerError).not.toHaveBeenCalled();
+        });
+    });
+
     describe('addEventListenersForMediaControls()', () => {
         const listenerFunc = DashViewer.prototype.addEventListenersForMediaControls;
 
@@ -894,6 +1046,31 @@ describe('lib/viewers/media/DashViewer', () => {
                 }
             },
         );
+
+        test('should recover the preloader when queued userRequestedPlay rejects on loadedmetadata', async () => {
+            jest.spyOn(dash, 'isDestroyed').mockReturnValue(false);
+            jest.spyOn(dash, 'showMedia').mockImplementation();
+            jest.spyOn(dash, 'isAutoplayEnabled').mockReturnValue(false);
+            jest.spyOn(dash, 'resize').mockImplementation();
+            jest.spyOn(dash, 'handleVolume').mockImplementation();
+            jest.spyOn(dash, 'startBandwidthTracking').mockImplementation();
+            jest.spyOn(dash, 'showPlayButton').mockImplementation();
+            jest.spyOn(dash, 'calculateVideoDimensions').mockImplementation();
+            jest.spyOn(dash, 'loadSubtitles').mockImplementation();
+            jest.spyOn(dash, 'loadTranscription').mockImplementation();
+            jest.spyOn(dash, 'loadAlternateAudio').mockImplementation();
+            jest.spyOn(dash, 'loadFilmStrip').mockImplementation();
+            jest.spyOn(dash, 'loadUI').mockImplementation();
+            jest.spyOn(dash, 'play').mockRejectedValue(new DOMException('NotAllowedError'));
+            dash.preloader = { hideLoading: jest.fn(), blockFuturePosterPaint: jest.fn() };
+            dash.userRequestedPlay = true;
+
+            dash.loadeddataHandler();
+            await flushPromises();
+
+            expect(dash.userRequestedPlay).toBe(false);
+            expect(dash.preloader.hideLoading).toHaveBeenCalledWith({ restorePlayOverlay: true });
+        });
 
         describe('With react controls', () => {
             beforeEach(() => {

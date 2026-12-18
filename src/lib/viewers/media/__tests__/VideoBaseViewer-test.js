@@ -542,6 +542,46 @@ describe('lib/viewers/media/VideoBaseViewer', () => {
         });
     });
 
+    describe('handlePlayError()', () => {
+        test('should keep userRequestedPlay and spinner while initial metadata is still loading', () => {
+            videoBase.loaded = false;
+            videoBase.userRequestedPlay = true;
+            videoBase.preloader = { hideLoading: jest.fn() };
+            jest.spyOn(videoBase, 'showPlayButton').mockImplementation();
+
+            videoBase.handlePlayError(new Error('AbortError'));
+
+            expect(videoBase.userRequestedPlay).toBe(true);
+            expect(videoBase.preloader.hideLoading).not.toHaveBeenCalled();
+            expect(videoBase.showPlayButton).not.toHaveBeenCalled();
+        });
+
+        test('should restore the preload overlay and play button when play rejects after load', () => {
+            videoBase.loaded = true;
+            videoBase.userRequestedPlay = true;
+            videoBase.preloader = { hideLoading: jest.fn() };
+            jest.spyOn(videoBase, 'showPlayButton').mockImplementation();
+
+            videoBase.handlePlayError(new Error('NotAllowedError'));
+
+            expect(videoBase.userRequestedPlay).toBe(false);
+            expect(videoBase.preloader.hideLoading).toHaveBeenCalledWith({ restorePlayOverlay: true });
+            expect(videoBase.showPlayButton).toHaveBeenCalled();
+        });
+
+        test('should keep the thumbnail play overlay hidden when narrow playContainerEl exists', () => {
+            videoBase.loaded = true;
+            videoBase.userRequestedPlay = true;
+            videoBase.playContainerEl = document.createElement('div');
+            videoBase.preloader = { hideLoading: jest.fn() };
+            jest.spyOn(videoBase, 'showPlayButton').mockImplementation();
+
+            videoBase.handlePlayError(new Error('NotAllowedError'));
+
+            expect(videoBase.preloader.hideLoading).toHaveBeenCalledWith({ restorePlayOverlay: false });
+        });
+    });
+
     describe('dismissPreload()', () => {
         test('should hide preload, remove CLASS_INVISIBLE, and resize when preload is visible', () => {
             const mockPreloader = {
