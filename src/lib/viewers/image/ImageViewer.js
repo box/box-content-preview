@@ -22,6 +22,8 @@ import { LOAD_METRIC, FIRST_RENDER_METRIC, VIEWER_EVENT } from '../../events';
 import Timer from '../../Timer';
 import './Image.scss';
 
+// box-annotations mounts these beside the image and rotates them to match it
+const ANNOTATION_LAYER_SELECTOR = ':scope > .ba-Layer';
 const CSS_CLASS_IMAGE = 'bp-image';
 const IMAGE_PADDING = 15;
 const IMAGE_ZOOM_SCALE = 1.2;
@@ -753,7 +755,7 @@ class ImageViewer extends ImageBaseViewer {
         // Re-adjust image position after rotation
         this.handleOrientationChange();
         this.setScale(this.imageEl.offsetwidth, this.imageEl.offsetHeight);
-        animate?.();
+        animate?.(Array.from(this.imageEl.parentNode?.querySelectorAll(ANNOTATION_LAYER_SELECTOR) ?? []));
     }
 
     /**

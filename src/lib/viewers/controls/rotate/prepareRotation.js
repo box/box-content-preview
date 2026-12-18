@@ -14,27 +14,32 @@ function center(element) {
     return { x: left + width / 2, y: top + height / 2 };
 }
 
+function cancelRotation(element) {
+    rotations.get(element)?.forEach(animation => animation.cancel());
+    rotations.delete(element);
+}
+
 // Measure the displayed position, then let the viewer lay out the final orientation
 // without an intermediate transform affecting scroll offsets or annotation bounds.
+// Companion elements must share the element's final box and rotation, like image annotation layers.
 export default function prepareRotation(element, event) {
     if (!element?.animate || !('rotate' in element.style)) {
         return null;
     }
 
-    const previous = rotations.get(element);
+    const isRotating = rotations.has(element);
     if (!event?.detail || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        previous?.cancel();
-        rotations.delete(element);
+        cancelRotation(element);
         return null;
     }
 
     const before = center(element);
-    const style = previous ? window.getComputedStyle(element) : null;
+    const style = isRotating ? window.getComputedStyle(element) : null;
     const remaining = parseFloat(style?.rotate) || 0;
     const initialSize = diagonal(element) * (parseFloat(style?.scale) || 1);
-    previous?.cancel();
+    cancelRotation(element);
 
-    return () => {
+    return (companions = []) => {
         const after = center(element);
         const translate = `${before.x - after.x}px ${before.y - after.y}px`;
         // PDF.js can refit the page as it swaps width and height.
@@ -43,16 +48,17 @@ export default function prepareRotation(element, event) {
             return;
         }
         const scale = initialSize / finalSize;
-        const animation = element.animate(
-            [
-                { translate, rotate: `${remaining + 90}deg`, scale: String(scale) },
-                { translate: '0px 0px', rotate: '0deg', scale: '1' },
-            ],
-            { duration: parseFloat(bpDurationMedium), easing: ROTATE_EASE_IN_OUT },
-        );
-        rotations.set(element, animation);
-        animation.onfinish = () => {
-            if (rotations.get(element) === animation) {
+        const keyframes = [
+            { translate, rotate: `${remaining + 90}deg`, scale: String(scale) },
+            { translate: '0px 0px', rotate: '0deg', scale: '1' },
+        ];
+        const options = { duration: parseFloat(bpDurationMedium), easing: ROTATE_EASE_IN_OUT };
+        const animations = [element, ...companions]
+            .filter(target => target.animate)
+            .map(target => target.animate(keyframes, options));
+        rotations.set(element, animations);
+        animations[0].onfinish = () => {
+            if (rotations.get(element) === animations) {
                 rotations.delete(element);
             }
         };

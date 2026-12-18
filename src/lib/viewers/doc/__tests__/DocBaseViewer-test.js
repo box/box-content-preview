@@ -5170,6 +5170,46 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                     rotationAngle: 270,
                 });
             });
+
+            describe('animation', () => {
+                const { matchMedia } = window;
+                let pageEl;
+
+                beforeEach(() => {
+                    window.matchMedia = jest.fn().mockReturnValue({ matches: false });
+                    pageEl = document.createElement('div');
+                    pageEl.style.rotate = 'none';
+                    pageEl.animate = jest.fn(() => ({ cancel: jest.fn() }));
+                    Object.defineProperty(pageEl, 'offsetWidth', { value: 400 });
+                    docBase.pdfViewer._getVisiblePages = () => ({ views: [{ view: { div: pageEl } }] });
+                });
+
+                afterEach(() => {
+                    window.matchMedia = matchMedia;
+                });
+
+                test('should turn visible pages after the new rotation and scale are applied', () => {
+                    let stateWhenAnimated;
+                    pageEl.animate.mockImplementation(() => {
+                        stateWhenAnimated = {
+                            pagesRotation: docBase.pdfViewer.pagesRotation,
+                            scaleEmitted: docBase.emit.mock.calls.some(([name]) => name === 'scale'),
+                        };
+                        return { cancel: jest.fn() };
+                    });
+
+                    docBase.rotateLeft({ detail: 1 });
+
+                    expect(stateWhenAnimated).toEqual({ pagesRotation: 270, scaleEmitted: true });
+                });
+
+                test('should rotate immediately when not triggered by a pointer click', () => {
+                    docBase.rotateLeft();
+
+                    expect(docBase.pdfViewer.pagesRotation).toBe(270);
+                    expect(pageEl.animate).not.toBeCalled();
+                });
+            });
         });
 
         describe('bindDOMListeners()', () => {

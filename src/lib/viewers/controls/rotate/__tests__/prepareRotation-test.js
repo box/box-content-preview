@@ -47,6 +47,34 @@ describe('prepareRotation', () => {
         expect(element.animate.mock.calls[1][0][0].rotate).toBe('125deg');
     });
 
+    test('turns companion elements with the same motion and cancels them together', () => {
+        const layerCancel = jest.fn();
+        const layer = document.createElement('div');
+        layer.animate = jest.fn().mockReturnValue({ cancel: layerCancel });
+
+        prepareRotation(element, click)([layer, document.createElement('div')]);
+
+        expect(layer.animate).toHaveBeenCalledWith(...element.animate.mock.calls[0]);
+        expect(prepareRotation(element)).toBeNull();
+        expect(layerCancel).toHaveBeenCalledTimes(1);
+    });
+
+    test('forgets a turn once it finishes', () => {
+        const getComputedStyle = jest.spyOn(window, 'getComputedStyle');
+        prepareRotation(element, click)();
+        element.animate.mock.results[0].value.onfinish();
+
+        prepareRotation(element, click);
+
+        expect(getComputedStyle).not.toHaveBeenCalled();
+    });
+
+    test('skips motion when the element has no size', () => {
+        Object.defineProperty(element, 'offsetWidth', { value: 0 });
+        prepareRotation(element, click)();
+        expect(element.animate).not.toHaveBeenCalled();
+    });
+
     test('cancels an unfinished turn when a shortcut rotates immediately', () => {
         prepareRotation(element, click)();
         expect(prepareRotation(element)).toBeNull();

@@ -26,7 +26,7 @@ describe('RotateControlV2', () => {
 
             await userEvent.click(getButton());
 
-            expect(onRotateLeft).toHaveBeenCalled();
+            expect(onRotateLeft).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }));
         });
     });
 
@@ -34,6 +34,7 @@ describe('RotateControlV2', () => {
         test('should return a valid wrapper', () => {
             getWrapper();
 
+            expect(getButton()).toHaveClass('bp-RotateControlV2');
             expect(getButton()).toHaveAttribute('data-resin-target', 'rotate');
             expect(screen.getByTestId('RotateLeft')).toBeInTheDocument();
         });

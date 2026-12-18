@@ -3,7 +3,7 @@ import IconRotate24 from '../icons/IconRotate24';
 import './RotateControl.scss';
 
 export type Props = {
-    onRotateLeft: () => void;
+    onRotateLeft: (event?: React.MouseEvent<HTMLButtonElement>) => void;
 };
 
 export default function RotateControl({ onRotateLeft }: Props): JSX.Element {
