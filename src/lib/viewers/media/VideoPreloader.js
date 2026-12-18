@@ -44,6 +44,9 @@ class VideoPreloader extends EventEmitter {
     /** @property {string} - Preload representation content URL */
     srcUrl;
 
+    /** @property {boolean} - Whether srcUrl was created by this preloader and should be revoked on cleanup */
+    ownsSrcUrl = true;
+
     /** @property {string} - Class name for preload wrapper */
     wrapperClassName;
 
@@ -141,15 +144,33 @@ class VideoPreloader extends EventEmitter {
         this.preloadRequestId += 1;
         const requestId = this.preloadRequestId;
 
-        this.showPreloadPromise = this.api
-            .get(preloadUrlWithAuth, { type: 'blob' })
-            .then(handleRepresentationBlobFetch)
-            .then(imgBlob => {
+        const isBlobUrl = typeof preloadUrlWithAuth === 'string' && preloadUrlWithAuth.startsWith('blob:');
+        const loadSrcPromise = isBlobUrl
+            ? Promise.resolve({ srcUrl: preloadUrlWithAuth, ownsSrcUrl: false })
+            : this.api
+                  .get(preloadUrlWithAuth, { type: 'blob' })
+                  .then(handleRepresentationBlobFetch)
+                  .then(imgBlob => {
+                      if (requestId !== this.preloadRequestId || this.checkVideoLoaded()) {
+                          return null;
+                      }
+                      return { srcUrl: URL.createObjectURL(imgBlob), ownsSrcUrl: true };
+                  });
+
+        this.showPreloadPromise = loadSrcPromise
+            .then(result => {
+                if (!result) {
+                    return;
+                }
                 if (requestId !== this.preloadRequestId || this.checkVideoLoaded()) {
+                    if (result.ownsSrcUrl) {
+                        URL.revokeObjectURL(result.srcUrl);
+                    }
                     return;
                 }
 
-                this.srcUrl = URL.createObjectURL(imgBlob);
+                this.srcUrl = result.srcUrl;
+                this.ownsSrcUrl = result.ownsSrcUrl;
 
                 const { isBlueprintEnabled } = this.preloadOptions;
                 const playOverlayClassName = isBlueprintEnabled
@@ -166,10 +187,13 @@ class VideoPreloader extends EventEmitter {
                 </div>
             `.trim();
 
-                // Video may have become ready while we built the DOM — do not attach an unpainted poster.
+                // Video may have become ready while we built the DOM; do not attach an unpainted poster.
                 if (requestId !== this.preloadRequestId || this.checkVideoLoaded()) {
-                    URL.revokeObjectURL(this.srcUrl);
+                    if (this.ownsSrcUrl) {
+                        URL.revokeObjectURL(this.srcUrl);
+                    }
                     this.srcUrl = undefined;
+                    this.ownsSrcUrl = false;
                     return;
                 }
 
@@ -345,13 +369,50 @@ class VideoPreloader extends EventEmitter {
         }
 
         if (this.preloadOptions?.isBlueprintEnabled) {
-            this.loadingRoot = createRoot(this.placeholderEl.appendChild(document.createElement('div')));
+            this.loadingContainerEl = this.placeholderEl.appendChild(document.createElement('div'));
+            this.loadingRoot = createRoot(this.loadingContainerEl);
             this.loadingRoot.render(<MediaLoadingIndicator />);
         } else {
             const spinner = document.createElement('div');
             spinner.className = 'bp-media-buffering-spinner';
             this.placeholderEl.appendChild(spinner);
         }
+    }
+
+    /**
+     * Reverts showLoading() when playback fails to start (for example, iOS rejecting play()).
+     * Removes the spinner and restores the play overlay and click handler.
+     *
+     * @param {Object} [options] - Optional recovery options
+     * @param {boolean} [options.restorePlayOverlay=true] - Whether to reveal the thumbnail play overlay
+     * @return {void}
+     */
+    hideLoading({ restorePlayOverlay = true } = {}) {
+        if (!this.wrapperEl || this.wrapperEl.classList.contains(CLASS_IS_TRANSPARENT)) {
+            return;
+        }
+
+        if (this.loadingRoot) {
+            this.loadingRoot.unmount();
+            this.loadingRoot = undefined;
+        }
+        if (this.loadingContainerEl) {
+            this.loadingContainerEl.remove();
+            this.loadingContainerEl = undefined;
+        }
+        const legacySpinner = this.placeholderEl?.querySelector('.bp-media-buffering-spinner');
+        if (legacySpinner) {
+            legacySpinner.remove();
+        }
+
+        if (restorePlayOverlay) {
+            const playOverlay = this.wrapperEl.querySelector(`.${CLASS_BOX_PREVIEW_VIDEO_PRELOAD_PLAY_OVERLAY}`);
+            if (playOverlay) {
+                playOverlay.classList.remove(CLASS_HIDDEN);
+            }
+        }
+
+        this.bindImageClickHandler();
     }
 
     /**
@@ -391,6 +452,10 @@ class VideoPreloader extends EventEmitter {
             this.loadingRoot.unmount();
             this.loadingRoot = undefined;
         }
+        if (this.loadingContainerEl) {
+            this.loadingContainerEl.remove();
+            this.loadingContainerEl = undefined;
+        }
 
         if (this.wrapperEl) {
             if (this.wrapperEl.parentNode) {
@@ -408,8 +473,11 @@ class VideoPreloader extends EventEmitter {
         this.showPreloadPromise = null;
 
         if (this.srcUrl) {
-            URL.revokeObjectURL(this.srcUrl);
+            if (this.ownsSrcUrl) {
+                URL.revokeObjectURL(this.srcUrl);
+            }
             this.srcUrl = undefined;
+            this.ownsSrcUrl = true;
         }
     };
 
@@ -444,6 +512,25 @@ class VideoPreloader extends EventEmitter {
     }
 
     /**
+     * Attaches the poster click handler to wrapperEl when onImageClick is configured.
+     *
+     * @private
+     * @return {void}
+     */
+    bindImageClickHandler() {
+        const onImageClick = this.preloadOptions?.onImageClick;
+        if (onImageClick && this.wrapperEl && !this.imageClickHandler) {
+            this.wrapperEl.style.cursor = 'pointer';
+            this.imageClickHandler = e => {
+                e.preventDefault();
+                e.stopPropagation();
+                onImageClick();
+            };
+            this.wrapperEl.addEventListener('click', this.imageClickHandler);
+        }
+    }
+
+    /**
      * Handler for when preload image loads successfully
      *
      * @private
@@ -466,16 +553,7 @@ class VideoPreloader extends EventEmitter {
             mediaWrapper.classList.add(CLASS_IS_VISIBLE);
         }
 
-        const onImageClick = this.preloadOptions?.onImageClick;
-        if (onImageClick && this.wrapperEl) {
-            this.wrapperEl.style.cursor = 'pointer';
-            this.imageClickHandler = e => {
-                e.preventDefault();
-                e.stopPropagation();
-                onImageClick();
-            };
-            this.wrapperEl.addEventListener('click', this.imageClickHandler);
-        }
+        this.bindImageClickHandler();
 
         this.emit('preload');
     };

@@ -173,6 +173,21 @@ describe('lib/viewers/media/VideoPreloader', () => {
             });
         });
 
+        test('should use an existing blob URL directly without re-fetching via api.get or revoking it on cleanup', () => {
+            const existingBlobUrl = 'blob:http://localhost/already-fetched-poster';
+            jest.spyOn(URL, 'revokeObjectURL').mockImplementation();
+
+            return videoPreloader.showPreload(existingBlobUrl, containerEl).then(() => {
+                expect(stubs.api.get).not.toHaveBeenCalled();
+                expect(URL.createObjectURL).not.toHaveBeenCalled();
+                expect(videoPreloader.imageEl).toHaveAttribute('src', existingBlobUrl);
+
+                videoPreloader.cleanupPreload();
+
+                expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(existingBlobUrl);
+            });
+        });
+
         test('should single-flight overlapping showPreload calls so only one wrapper is appended', () => {
             let resolveFetch;
             stubs.api.get.mockReturnValue(
@@ -429,6 +444,39 @@ describe('lib/viewers/media/VideoPreloader', () => {
                 expect(videoPreloader.loadingRoot).toBeUndefined();
                 expect(indicatorHost.childElementCount).toBe(0);
             });
+
+            test('should unmount the indicator and restore play overlay and click handler on hideLoading', () => {
+                const onImageClick = jest.fn();
+                videoPreloader.preloadOptions = { isBlueprintEnabled: true, onImageClick };
+                act(() => videoPreloader.showLoading());
+
+                act(() => videoPreloader.hideLoading());
+
+                expect(videoPreloader.loadingRoot).toBeUndefined();
+                expect(videoPreloader.placeholderEl.querySelector('.bp-MediaLoadingIndicator')).toBeNull();
+                expect(
+                    videoPreloader.wrapperEl.querySelector(`.${CLASS_BOX_PREVIEW_VIDEO_PRELOAD_PLAY_OVERLAY}`),
+                ).not.toHaveClass('bp-is-hidden');
+
+                videoPreloader.wrapperEl.click();
+                expect(onImageClick).toHaveBeenCalledTimes(1);
+            });
+        });
+
+        test('hideLoading() should remove legacy spinner and keep overlay hidden when restorePlayOverlay is false', () => {
+            const onImageClick = jest.fn();
+            videoPreloader.preloadOptions = { onImageClick };
+            videoPreloader.showLoading();
+
+            videoPreloader.hideLoading({ restorePlayOverlay: false });
+
+            expect(videoPreloader.placeholderEl.querySelector('.bp-media-buffering-spinner')).toBeNull();
+            expect(
+                videoPreloader.wrapperEl.querySelector(`.${CLASS_BOX_PREVIEW_VIDEO_PRELOAD_PLAY_OVERLAY}`),
+            ).toHaveClass('bp-is-hidden');
+
+            videoPreloader.wrapperEl.click();
+            expect(onImageClick).toHaveBeenCalledTimes(1);
         });
     });
 

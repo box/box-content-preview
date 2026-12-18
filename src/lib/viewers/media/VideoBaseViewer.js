@@ -433,6 +433,45 @@ class VideoBaseViewer extends MediaBaseViewer {
     }
 
     /**
+     * Attempts playback queued before metadata loaded, recovering the overlay if the browser rejects it
+     * (for example, iOS Safari rejecting play() once the original tap gesture expires).
+     *
+     * @protected
+     * @return {void}
+     */
+    resumeUserRequestedPlay() {
+        const playPromise = this.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(err => this.handlePlayError(err, { forceRecover: true }));
+        }
+    }
+
+    /**
+     * Restores the preload play overlay and play button if play() rejects after load,
+     * preventing the spinner from stranding the user with detached click handlers.
+     *
+     * @override
+     * @param {Error} _err - Playback rejection reason
+     * @param {Object} [options] - Recovery options
+     * @param {boolean} [options.forceRecover] - Recover even before this.loaded flips true
+     * @return {void}
+     */
+    handlePlayError(_err, { forceRecover = false } = {}) {
+        if (this.isDestroyed()) {
+            return;
+        }
+        // Keep the queued play intent and spinner while initial metadata is still loading.
+        if (!forceRecover && !this.loaded && this.userRequestedPlay) {
+            return;
+        }
+        this.userRequestedPlay = false;
+        this.preloader?.hideLoading?.({ restorePlayOverlay: !this.playContainerEl });
+        if (this.mediaEl?.paused) {
+            this.showPlayButton();
+        }
+    }
+
+    /**
      * Shows a preload (thumbnail image) while the full video loads.
      *
      * @return {void}
@@ -716,7 +755,7 @@ class VideoBaseViewer extends MediaBaseViewer {
         this.showPlayButton();
 
         if (this.userRequestedPlay) {
-            this.play();
+            this.resumeUserRequestedPlay();
         }
 
         if (this.mediaControls) {

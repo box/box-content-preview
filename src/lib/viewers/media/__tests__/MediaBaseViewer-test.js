@@ -927,6 +927,17 @@ describe('lib/viewers/media/MediaBaseViewer', () => {
 
             expect(media.closeAnnotationControls).toBeCalledTimes(0);
         });
+        test('should call handlePlayError when play() returns a rejected promise', async () => {
+            const error = new Error('NotAllowedError');
+            jest.spyOn(media, 'handlePlayError').mockImplementation();
+            media.play.mockRejectedValue(error);
+            media.mediaEl = { paused: true };
+
+            media.togglePlay();
+            await Promise.resolve();
+
+            expect(media.handlePlayError).toHaveBeenCalledWith(error);
+        });
     });
 
     describe('handlePlayRequest()', () => {
