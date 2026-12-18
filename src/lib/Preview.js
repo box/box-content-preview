@@ -1355,6 +1355,7 @@ class Preview extends EventEmitter {
         this.logger.setCached();
 
         const needsVideoReps = this.isVideoFileByExtension() && !this.hasPlayableVideoReps(this.file);
+        const needsDashRep = this.canUseDash() && this.isVideoFileByExtension() && !this.hasDashRep(this.file);
         const needsTranscriptionRep =
             isFeatureEnabled(this.options.features, AI_TRANSCRIPTION_FOR_VIDEO_SUBTITLES) &&
             this.isVideoFileByExtension() &&
@@ -1364,16 +1365,24 @@ class Preview extends EventEmitter {
             this.isFilmstripV2Enabled() &&
             this.isVideoFileByExtension() &&
             !this.hasFilmstripV2Rep(this.file);
-        // Captions are optional — do not treat a missing extracted_text rep like missing
+        // Captions are optional; do not treat a missing extracted_text rep like missing
         // dash/mp4. skipServerUpdate still skips this refresh; default reopen already
         // calls loadFromServer() because skipServerUpdate is false.
         const needsServerRefresh =
-            !this.options.skipServerUpdate || needsVideoReps || needsTranscriptionRep || needsFilmstripV2Rep;
+            !this.options.skipServerUpdate ||
+            needsVideoReps ||
+            needsDashRep ||
+            needsTranscriptionRep ||
+            needsFilmstripV2Rep;
 
-        // Play from cache immediately. Default reopen still refreshes file info in the
-        // background; handleFileInfoResponse then updates the live viewer if extracted_text
-        // arrived. A failed captions-only refresh must not uncache or destroy playback.
-        this.loadViewer();
+        // Avoid mounting MP4Viewer (which downloads the full MP4 blob) when this browser supports
+        // DASH but the cached file only has mp4 (e.g. from an older host lacking ManagedMediaSource
+        // detection). Keep immediate mount when only Instant Preview (jpg) is cached.
+        const shouldDeferForDash = needsDashRep && !needsVideoReps;
+        this.isDeferredForDashRefresh = shouldDeferForDash;
+        if (!shouldDeferForDash) {
+            this.loadViewer();
+        }
 
         if (needsServerRefresh) {
             this.loadFromServer();
@@ -1411,6 +1420,13 @@ class Preview extends EventEmitter {
                 // Captions are optional. If a cache-hit viewer is already playing dash/mp4,
                 // a failed background file-info refresh must not uncache or triggerError.
                 if (this.viewer && this.hasPlayableVideoReps(this.file)) {
+                    return;
+                }
+                // If we deferred MP4Viewer to request a DASH rep and the refresh failed, fall back
+                // to the cached playable representation rather than failing the preview.
+                if (this.isDeferredForDashRefresh && this.hasPlayableVideoReps(this.file)) {
+                    this.isDeferredForDashRefresh = false;
+                    this.loadViewer();
                     return;
                 }
                 this.handleFetchError(err);
@@ -1495,6 +1511,9 @@ class Preview extends EventEmitter {
         }
 
         try {
+            const wasDeferredForDashRefresh = this.isDeferredForDashRefresh;
+            this.isDeferredForDashRefresh = false;
+
             // Set current file to file data from server and update file in logger
             this.file = file;
             this.logger.setFile(file);
@@ -1542,8 +1561,9 @@ class Preview extends EventEmitter {
 
             // Should load viewer for first time if:
             //   - File isn't cached OR
-            //   - Cached file doesn't have a valid structure
-            if (!cachedFile || !checkFileValid(cachedFile)) {
+            //   - Cached file doesn't have a valid structure OR
+            //   - Cache-hit load deferred mounting MP4Viewer while fetching a DASH rep
+            if (!cachedFile || !checkFileValid(cachedFile) || wasDeferredForDashRefresh) {
                 this.loadViewer();
 
                 // Otherwise re-load viewer if:
@@ -1768,6 +1788,17 @@ class Preview extends EventEmitter {
      */
     canUseDash() {
         return Browser.canPlayDash() && !this.disabledViewers.Dash;
+    }
+
+    /**
+     * Returns true if file has a dash representation.
+     *
+     * @private
+     * @param {Object} file - File object
+     * @return {boolean}
+     */
+    hasDashRep(file) {
+        return Boolean(file?.representations?.entries?.some(e => e.representation === 'dash'));
     }
 
     /**

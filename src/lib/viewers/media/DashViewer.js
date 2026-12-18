@@ -12,6 +12,7 @@ import {
     VIDEO_PLAYER_V2,
 } from '../../constants';
 import { ERROR_CODE, MEDIA_METRIC, MEDIA_METRIC_EVENTS, VIEWER_EVENT } from '../../events';
+import Browser from '../../Browser';
 import { getFeatureConfig } from '../../featureChecking';
 import { getRepresentation } from '../../file';
 import getLanguageName from '../../lang';
@@ -40,10 +41,15 @@ const MAX_BUFFER = SEGMENT_SIZE * 12; // 60 sec
 // Keeps recently watched video around so scrubbing back stays instant. Shaka's default is 30 sec;
 // 60 sec behind plus 60 sec ahead keeps high-bitrate HD within browser SourceBuffer quotas.
 const BUFFER_BEHIND = SEGMENT_SIZE * 12;
+// iOS ManagedMediaSource enforces tighter SourceBuffer memory quotas than desktop MSE.
+const IOS_MAX_BUFFER = SEGMENT_SIZE * 4; // 20 sec
+const IOS_BUFFER_BEHIND = SEGMENT_SIZE * 4; // 20 sec
 // Fetch the next segments in parallel. Each segment request has high fixed latency, so fetching
 // them one after another makes playback stall again shortly after a seek.
 const SEGMENT_PREFETCH_LIMIT = 2;
 const MANIFEST = 'manifest.mpd';
+const MANIFEST_MIME_TYPE = 'application/dash+xml';
+const MEDIA_ERR_ABORTED = 1;
 const DEFAULT_VIDEO_WIDTH_PX = 854;
 const DEFAULT_VIDEO_HEIGHT_PX = 480;
 const SHAKA_CODE_ERROR_RECOVERABLE = 1;
@@ -165,6 +171,7 @@ class DashViewer extends VideoBaseViewer {
         this.getBandwidthInterval = this.getBandwidthInterval.bind(this);
         this.handleAudioTrack = this.handleAudioTrack.bind(this);
         this.handleBuffering = this.handleBuffering.bind(this);
+        this.handleMediaError = this.handleMediaError.bind(this);
         this.handleQuality = this.handleQuality.bind(this);
         this.handleScrubberResize = this.handleScrubberResize.bind(this);
         this.handleScrub = this.handleScrub.bind(this);
@@ -259,6 +266,9 @@ class DashViewer extends VideoBaseViewer {
         }
 
         clearInterval(this.statsIntervalId);
+        if (this.mediaEl) {
+            this.mediaEl.removeEventListener('error', this.handleMediaError);
+        }
         if (this.player) {
             this.player.destroy();
             this.player = undefined;
@@ -297,6 +307,11 @@ class DashViewer extends VideoBaseViewer {
         this.watermarkCacheBust = Date.now();
 
         this.addEventListenersForMediaLoad();
+
+        if (Browser.isIOS() && this.mediaEl) {
+            // Shaka v4.16.21 silently drops VIDEO_ERROR (3016) on WebKit, so listen directly.
+            this.mediaEl.addEventListener('error', this.handleMediaError);
+        }
 
         return Promise.all([this.loadAssets(this.getJSAssets()), this.getRepStatus().getPromise()])
             .then(() => {
@@ -352,6 +367,7 @@ class DashViewer extends VideoBaseViewer {
         /* global shaka */
         // Polyfill
         shaka.polyfill.installAll();
+        const isIOS = Browser.isIOS();
         this.adapting = true;
         this.player = new shaka.Player(this.mediaEl);
         this.player.addEventListener('adaptation', this.adaptationHandler);
@@ -359,14 +375,14 @@ class DashViewer extends VideoBaseViewer {
         this.player.addEventListener('buffering', this.handleBuffering);
         this.player.configure({
             abr: {
-                enabled: false,
+                enabled: isIOS,
             },
             streaming: {
                 ...(this.isSeekPreviewEnabled() && {
-                    bufferBehind: BUFFER_BEHIND,
+                    bufferBehind: isIOS ? IOS_BUFFER_BEHIND : BUFFER_BEHIND,
                     segmentPrefetchLimit: SEGMENT_PREFETCH_LIMIT,
                 }),
-                bufferingGoal: MAX_BUFFER,
+                bufferingGoal: isIOS ? IOS_MAX_BUFFER : MAX_BUFFER,
                 retryParameters: {
                     timeout: 0, // timeout in ms, after which we abort a request; 0 means never
                     maxAttempts: 100, // the maximum number of requests before we fail
@@ -386,7 +402,7 @@ class DashViewer extends VideoBaseViewer {
         }
 
         this.startLoadTimer();
-        this.player.load(this.mediaUrl, this.startTimeInSeconds).catch(this.shakaErrorHandler);
+        this.player.load(this.mediaUrl, this.startTimeInSeconds, MANIFEST_MIME_TYPE).catch(this.shakaErrorHandler);
     }
 
     /**
@@ -764,6 +780,35 @@ class DashViewer extends VideoBaseViewer {
     }
 
     /**
+     * Handles fatal HTMLMediaElement errors on iOS where bundled Shaka suppresses VIDEO_ERROR (3016).
+     *
+     * @private
+     * @param {Event} err - Media error event
+     * @return {void}
+     */
+    handleMediaError(err) {
+        if (this.isDestroyed()) {
+            return;
+        }
+
+        const mediaError = getProp(err, 'target.error') || this.mediaEl?.error;
+        if (!mediaError || mediaError.code === MEDIA_ERR_ABORTED) {
+            return;
+        }
+
+        const error = new PreviewError(
+            ERROR_CODE.LOAD_MEDIA,
+            __('error_refresh'),
+            {
+                error_code: mediaError.code,
+                error_message: mediaError.message,
+            },
+            `Media element error. Code = ${mediaError.code}, Message = ${mediaError.message || ''}`,
+        );
+        this.triggerError(error);
+    }
+
+    /**
      * Adds event listeners to the media controls.
      * Makes changes to the media element.
      *
@@ -1009,7 +1054,7 @@ class DashViewer extends VideoBaseViewer {
         }
 
         if (this.userRequestedPlay) {
-            this.play();
+            this.resumeUserRequestedPlay();
         }
 
         this.emitFirstRenderMetric();

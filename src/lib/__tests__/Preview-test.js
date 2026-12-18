@@ -2468,6 +2468,25 @@ describe('lib/Preview', () => {
             expect(stubs.loadFromServer).toHaveBeenCalled();
         });
 
+        test('should defer mounting MP4Viewer and refresh from server when skipServerUpdate and browser can play DASH but cached video only has mp4', () => {
+            jest.spyOn(Browser, 'canPlayDash').mockReturnValue(true);
+            jest.spyOn(preview, 'isVideoFileByExtension').mockReturnValue(true);
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+            preview.options.skipServerUpdate = true;
+            preview.file = {
+                id: '123',
+                extension: 'mp4',
+                representations: {
+                    entries: [{ representation: 'mp4', content: { url_template: 'https://example.com/mp4' } }],
+                },
+            };
+
+            preview.loadFromCache();
+
+            expect(stubs.loadViewer).not.toHaveBeenCalled();
+            expect(stubs.loadFromServer).toHaveBeenCalled();
+        });
+
         test('should refresh the file from the server to update the cache', () => {
             preview.loadFromCache();
             expect(preview.loadFromServer).toHaveBeenCalled();
@@ -2524,6 +2543,21 @@ describe('lib/Preview', () => {
             expect(stubs.handleFetchError).not.toHaveBeenCalled();
         });
 
+        test('should fall back to loadViewer when file-info fails after deferring a playable cached video', async () => {
+            stubs.get.mockReturnValue(Promise.reject(new Error('network')));
+            stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
+            preview.viewer = undefined;
+            preview.isDeferredForDashRefresh = true;
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+            preview.loadFromServer();
+            await flushPromises();
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(preview.isDeferredForDashRefresh).toBe(false);
+            expect(stubs.handleFetchError).not.toHaveBeenCalled();
+        });
+
         test('should call handleFetchError when file-info fails and no playable viewer is showing', async () => {
             const error = new Error('network');
             stubs.get.mockReturnValue(Promise.reject(error));
@@ -2565,6 +2599,18 @@ describe('lib/Preview', () => {
                 },
             };
             preview.fileVersions = {};
+        });
+
+        test('should load the viewer when cached file is valid and sha1 matches after deferring for DASH refresh', () => {
+            stubs.getCachedFile.mockReturnValue(stubs.file);
+            stubs.loadViewer.mockImplementation();
+            preview.isDeferredForDashRefresh = true;
+
+            preview.handleFileInfoResponse(stubs.file);
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(preview.isDeferredForDashRefresh).toBe(false);
+            expect(stubs.reload).not.toHaveBeenCalled();
         });
 
         test('should normalize the file version object from server if previewing a file verison', () => {

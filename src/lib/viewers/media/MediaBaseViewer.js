@@ -986,6 +986,15 @@ class MediaBaseViewer extends BaseViewer {
     }
 
     /**
+     * Handles a rejected play() promise from user-initiated playback.
+     * Subclasses can override to restore loading/poster UI when playback is blocked.
+     *
+     * @protected
+     * @return {void}
+     */
+    handlePlayError() {}
+
+    /**
      * Toggle playback
      *
      * @protected
@@ -993,7 +1002,10 @@ class MediaBaseViewer extends BaseViewer {
      */
     togglePlay() {
         if (this.mediaEl.paused) {
-            this.play();
+            const playPromise = this.play();
+            if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(err => this.handlePlayError(err));
+            }
         } else {
             this.pause(undefined, true);
         }
