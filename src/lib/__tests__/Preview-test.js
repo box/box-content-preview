@@ -1640,6 +1640,26 @@ describe('lib/Preview', () => {
             });
         });
 
+        test('should ignore stale getTokens rejections after a newer load starts', async () => {
+            let rejectFirst;
+            const firstTokenPromise = new Promise((_, reject) => {
+                rejectFirst = reject;
+            });
+            stubs.getTokens.mockReturnValueOnce(firstTokenPromise).mockReturnValueOnce(Promise.resolve({ 2: 'token-b' }));
+            stubs.handleFetchError = jest.spyOn(preview, 'handleFetchError').mockImplementation();
+            preview.previewOptions.token = 'token';
+
+            preview.load('1');
+            preview.load('2');
+
+            rejectFirst(new Error('stale token failure'));
+            await flushPromises();
+
+            expect(stubs.handleFetchError).not.toHaveBeenCalled();
+            expect(stubs.handleTokenResponse).toHaveBeenCalledTimes(1);
+            expect(stubs.handleTokenResponse).toHaveBeenCalledWith({ 2: 'token-b' });
+        });
+
         test('should load response interceptor if an option', () => {
             preview.options.responseInterceptor = jest.fn();
 

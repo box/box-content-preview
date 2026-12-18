@@ -1011,9 +1011,20 @@ class Preview extends EventEmitter {
             this.handleTokenResponse({});
         } else {
             // Fetch access tokens before proceeding
+            const requestLoadId = this.loadId;
             getTokens(this.file.id, this.previewOptions.token)
-                .then(this.handleTokenResponse)
-                .catch(this.handleFetchError);
+                .then(tokenMap => {
+                    if (!this.open || requestLoadId !== this.loadId) {
+                        return;
+                    }
+                    this.handleTokenResponse(tokenMap);
+                })
+                .catch(err => {
+                    if (!this.open || requestLoadId !== this.loadId) {
+                        return;
+                    }
+                    this.handleFetchError(err);
+                });
         }
     }
 
