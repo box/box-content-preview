@@ -1,3 +1,8 @@
+## 3.175.0 (2026-12-18)
+
+* fix(media): improve iOS DASH video playback and narrow play overlay (#2044) ([42e26c7](https://github.com/box/box-content-preview/commit/42e26c7)), closes [#2044](https://github.com/box/box-content-preview/issues/2044)
+* fix(text): bump papaparse to 5.7.2 (#2036) ([26b351b](https://github.com/box/box-content-preview/commit/26b351b)), closes [#2036](https://github.com/box/box-content-preview/issues/2036)
+
 ## 3.174.0 (2026-12-18)
 
 * fix(video): show filmstrip_v2 loading card while conversion is pending (#2042) ([7767568](https://github.com/box/box-content-preview/commit/7767568)), closes [#2042](https://github.com/box/box-content-preview/issues/2042)
