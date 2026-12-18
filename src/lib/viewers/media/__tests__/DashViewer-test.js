@@ -1250,7 +1250,8 @@ describe('lib/viewers/media/DashViewer', () => {
                 expect(dash.emitMetric).not.toBeCalledWith('filmstrip_v2_legacy_fallback', expect.anything());
                 expect(dash.getRepStatus).not.toBeCalledWith(expect.objectContaining({ representation: 'filmstrip' }));
                 expect(stubs.fetchBlobUrl).not.toBeCalled();
-                expect(dash.controls.render.mock.calls[0][0].props).toMatchObject({
+                const { props } = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0];
+                expect(props).toMatchObject({
                     filmstripInterval: undefined,
                     filmstripSheets: undefined,
                     filmstripUrl: undefined,
@@ -1634,6 +1635,114 @@ describe('lib/viewers/media/DashViewer', () => {
             expect(props.onScrubberResize).toBe(dash.handleScrubberResize);
         });
 
+        test.each(['none', 'pending'])(
+            'should pass the loader to the controls while filmstrip_v2 is %s and no legacy filmstrip has converted',
+            async state => {
+                setV2State(state);
+                setLegacyState('pending');
+                let resolveReady;
+                stubs.status.getPromise.mockReturnValueOnce(
+                    new Promise(resolve => {
+                        resolveReady = resolve;
+                    }),
+                );
+                dash.controls = { destroy: jest.fn(), render: jest.fn() };
+                stubs.renderUI.mockRestore();
+
+                dash.loadFilmStrip();
+
+                expect(dash.filmstripV2Loader.manifest).toBeUndefined();
+                expect(dash.controls.render).toHaveBeenCalledTimes(1);
+                expect(dash.controls.render.mock.calls[0][0].props.filmstripSheets).toBe(dash.filmstripV2Loader);
+
+                resolveReady();
+                await flushPromises();
+
+                const { props } = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0];
+                expect(dash.filmstripV2Loader.manifest).toEqual(manifest);
+                expect(props.filmstripSheets).toBe(dash.filmstripV2Loader);
+            },
+        );
+
+        test('should clear the loading card when a pending filmstrip_v2 fails without a converted legacy filmstrip', async () => {
+            setV2State('pending');
+            setLegacyState('pending');
+            let rejectReady;
+            stubs.status.getPromise.mockReturnValueOnce(
+                new Promise((_, reject) => {
+                    rejectReady = reject;
+                }),
+            );
+            dash.controls = { destroy: jest.fn(), render: jest.fn() };
+            stubs.renderUI.mockRestore();
+
+            dash.loadFilmStrip();
+            expect(dash.controls.render.mock.calls[0][0].props.filmstripSheets).toBe(dash.filmstripV2Loader);
+
+            rejectReady(new Error('conversion failed'));
+            await flushPromises();
+
+            const { props } = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0];
+            expect(props).toMatchObject({
+                filmstripInterval: undefined,
+                filmstripSheets: undefined,
+                filmstripUrl: undefined,
+            });
+        });
+
+        test('should keep the legacy filmstrip visible while an upgrading filmstrip_v2 manifest is still loading', async () => {
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip];
+            stubs.fetchBlobUrl.mockResolvedValue('blob:legacy');
+            dash.controls = { destroy: jest.fn(), render: jest.fn() };
+            stubs.renderUI.mockRestore();
+
+            dash.loadFilmStrip();
+            await flushPromises();
+
+            let resolveManifest;
+            stubs.apiGet.mockReturnValueOnce(
+                new Promise(resolve => {
+                    resolveManifest = resolve;
+                }),
+            );
+            dash.options.file.representations.entries = [{ representation: 'dash' }, legacyFilmstrip, filmstripV2];
+
+            dash.loadFilmStrip();
+            dash.renderUI();
+
+            const duringLoad = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0].props;
+            expect(duringLoad).toMatchObject({
+                filmstripInterval: 1,
+                filmstripSheets: undefined,
+                filmstripUrl: 'blob:legacy',
+            });
+
+            resolveManifest(manifest);
+            await flushPromises();
+
+            const afterLoad = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0].props;
+            expect(afterLoad.filmstripSheets).toBe(dash.filmstripV2Loader);
+            expect(afterLoad).toMatchObject({
+                filmstripInterval: undefined,
+                filmstripUrl: undefined,
+            });
+        });
+
+        test('should not render a loading card synchronously when filmstrip_v2 is already in error', async () => {
+            setV2State('error');
+            setLegacyState('pending');
+            stubs.status.getPromise.mockReturnValueOnce(Promise.reject(new Error('error')));
+            dash.controls = { destroy: jest.fn(), render: jest.fn() };
+            stubs.renderUI.mockRestore();
+
+            dash.loadFilmStrip();
+            expect(dash.controls.render).not.toHaveBeenCalled();
+
+            await flushPromises();
+            const { props } = dash.controls.render.mock.calls[dash.controls.render.mock.calls.length - 1][0];
+            expect(props.filmstripSheets).toBeUndefined();
+        });
+
         test('should render again when a sheet is ready', async () => {
             stubs.fetchBlobUrl.mockResolvedValue('blob:1');
 
@@ -1642,7 +1751,7 @@ describe('lib/viewers/media/DashViewer', () => {
             await flushPromises();
 
             expect(dash.filmstripV2Loader.sheets.has(1)).toBe(true);
-            expect(stubs.renderUI).toBeCalledTimes(2);
+            expect(stubs.renderUI).toBeCalledTimes(3);
         });
 
         test('should render again when a sheet fails too often to be requested again', async () => {
@@ -1652,13 +1761,13 @@ describe('lib/viewers/media/DashViewer', () => {
             await flushPromises();
             dash.filmstripV2Loader.requestSheetAt(0, { immediate: true });
             await flushPromises();
-            expect(stubs.renderUI).toBeCalledTimes(1);
+            expect(stubs.renderUI).toBeCalledTimes(2);
 
             dash.filmstripV2Loader.requestSheetAt(0, { immediate: true });
             await flushPromises();
 
             expect(dash.filmstripV2Loader.isSheetUnavailableAt(0)).toBe(true);
-            expect(stubs.renderUI).toBeCalledTimes(2);
+            expect(stubs.renderUI).toBeCalledTimes(3);
         });
 
         test('should create the seek preview from the sheets once the manifest loads', async () => {

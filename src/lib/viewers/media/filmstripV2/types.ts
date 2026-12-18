@@ -28,5 +28,7 @@ export type FilmstripSheetSource = {
     getTile: (time: number) => FilmstripV2Tile | undefined;
     /** Whether the time will have no tile, so there's nothing to wait for */
     isSheetUnavailableAt: (time: number) => boolean;
+    /** Loaded manifest, absent while filmstrip_v2 is still converting or fetching its manifest */
+    manifest?: FilmstripV2Manifest;
     requestSheetAt: (time: number, options?: { immediate?: boolean }) => void;
 };
