@@ -2652,12 +2652,11 @@ describe('lib/Preview', () => {
             expect(stubs.get).toHaveBeenCalled();
         });
 
-        test('should fall back to cached viewer if token resolution fails during deferred DASH refresh', async () => {
-            jest.spyOn(tokens, 'default').mockReturnValueOnce(Promise.reject(new Error('offline')));
+        test('should fall back to cached viewer if token service rejects during deferred DASH refresh', async () => {
             stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
             preview.viewer = undefined;
             preview.options.token = undefined;
-            preview.previewOptions = { token: () => Promise.resolve({}) };
+            preview.previewOptions = { token: () => Promise.reject(new Error('offline')) };
             preview.deferredDashRefreshLoadId = preview.loadId;
             jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
 
@@ -2667,6 +2666,31 @@ describe('lib/Preview', () => {
             expect(stubs.loadViewer).toHaveBeenCalled();
             expect(preview.deferredDashRefreshLoadId).toBeNull();
             expect(stubs.handleFetchError).not.toHaveBeenCalled();
+        });
+
+        test('should fall back to cached viewer when deferred DASH response has a mismatched file version', async () => {
+            stubs.get.mockReturnValue(
+                Promise.resolve({
+                    id: '1',
+                    file_version: { id: 'v2', sha1: 'new' },
+                    representations: { entries: [{ representation: 'dash' }] },
+                }),
+            );
+            stubs.loadViewer = jest.spyOn(preview, 'loadViewer').mockImplementation();
+            preview.viewer = undefined;
+            preview.file = {
+                id: '1',
+                file_version: { id: 'v1', sha1: 'old' },
+                representations: { entries: [{ representation: 'mp4' }] },
+            };
+            preview.deferredDashRefreshLoadId = preview.loadId;
+            jest.spyOn(preview, 'hasPlayableVideoReps').mockReturnValue(true);
+
+            preview.loadFromServer();
+            await flushPromises();
+
+            expect(stubs.loadViewer).toHaveBeenCalled();
+            expect(preview.deferredDashRefreshLoadId).toBeNull();
         });
 
         test('should call handleFetchError when file-info fails and no playable viewer is showing', async () => {

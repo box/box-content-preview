@@ -42,6 +42,10 @@ const MAX_BUFFER = SEGMENT_SIZE * 12; // 60 sec
 // 60 sec behind plus 60 sec ahead keeps high-bitrate HD within browser SourceBuffer quotas.
 const BUFFER_BEHIND = SEGMENT_SIZE * 12;
 // iOS ManagedMediaSource enforces tighter SourceBuffer memory quotas than desktop MSE.
+const isIOSOrIPadOS = () =>
+    Browser.isIOS() ||
+    (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+
 const IOS_MAX_BUFFER = SEGMENT_SIZE * 4; // 20 sec
 const IOS_BUFFER_BEHIND = SEGMENT_SIZE * 4; // 20 sec
 // Fetch the next segments in parallel. Each segment request has high fixed latency, so fetching
@@ -308,7 +312,7 @@ class DashViewer extends VideoBaseViewer {
 
         this.addEventListenersForMediaLoad();
 
-        if (Browser.isIOS() && this.mediaEl) {
+        if (isIOSOrIPadOS() && this.mediaEl) {
             // Shaka v4.16.21 silently drops VIDEO_ERROR (3016) on WebKit, so listen directly.
             this.mediaEl.addEventListener('error', this.handleMediaError);
         }
@@ -367,7 +371,7 @@ class DashViewer extends VideoBaseViewer {
         /* global shaka */
         // Polyfill
         shaka.polyfill.installAll();
-        const isIOS = Browser.isIOS();
+        const isIOS = isIOSOrIPadOS();
         this.adapting = true;
         this.player = new shaka.Player(this.mediaEl);
         this.player.addEventListener('adaptation', this.adaptationHandler);

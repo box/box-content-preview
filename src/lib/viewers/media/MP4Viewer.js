@@ -88,7 +88,7 @@ class MP4Viewer extends VideoBaseViewer {
         this.setMediaTime(this.startTimeInSeconds);
 
         if (this.userRequestedPlay) {
-            this.play();
+            this.resumeUserRequestedPlay();
         }
 
         this.emitFirstRenderMetric();

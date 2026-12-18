@@ -1486,8 +1486,8 @@ class Preview extends EventEmitter {
                 if (!this.open || requestLoadId !== this.loadId) {
                     return;
                 }
-                clearTimeout(this.dashRefreshTimeout);
                 if (!response && isDeferredForDash && this.deferredDashRefreshLoadId === requestLoadId) {
+                    clearTimeout(this.dashRefreshTimeout);
                     if (this.hasPlayableVideoReps(this.file)) {
                         this.deferredDashRefreshLoadId = null;
                         this.loadFallbackViewer();
@@ -1495,6 +1495,18 @@ class Preview extends EventEmitter {
                     return;
                 }
                 this.handleFileInfoResponse(response);
+                // If handleFileInfoResponse() ignored the response (e.g. cached v1 vs server v2),
+                // release the deferred fallback immediately instead of leaving the loading screen stuck.
+                if (
+                    isDeferredForDash &&
+                    this.deferredDashRefreshLoadId === requestLoadId &&
+                    !this.viewer &&
+                    this.hasPlayableVideoReps(this.file)
+                ) {
+                    clearTimeout(this.dashRefreshTimeout);
+                    this.deferredDashRefreshLoadId = null;
+                    this.loadFallbackViewer();
+                }
             })
             .catch(err => {
                 if (requestLoadId !== this.loadId) {
@@ -1597,6 +1609,8 @@ class Preview extends EventEmitter {
         if (!this.open || (this.file?.file_version && this.file.file_version.id !== responseFileVersionId)) {
             return;
         }
+
+        clearTimeout(this.dashRefreshTimeout);
 
         try {
             const wasDeferredForDashRefresh = this.deferredDashRefreshLoadId === this.loadId;

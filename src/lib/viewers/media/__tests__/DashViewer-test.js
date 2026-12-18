@@ -492,6 +492,44 @@ describe('lib/viewers/media/DashViewer', () => {
             stubs.mockPlayer.verify();
             Browser.isIOS.mockRestore();
         });
+
+        test('should apply iOS ABR and buffer settings on desktop-mode iPads', () => {
+            const origPlatform = Object.getOwnPropertyDescriptor(window.navigator, 'platform');
+            const origTouchPoints = Object.getOwnPropertyDescriptor(window.navigator, 'maxTouchPoints');
+            Object.defineProperty(window.navigator, 'platform', { value: 'MacIntel', configurable: true });
+            Object.defineProperty(window.navigator, 'maxTouchPoints', { value: 5, configurable: true });
+            jest.spyOn(Browser, 'isIOS').mockReturnValue(false);
+            jest.spyOn(dash, 'isSeekPreviewEnabled').mockReturnValue(false);
+            jest.spyOn(shaka, 'Player').mockReturnValue(dash.player);
+            stubs.mockPlayer.expects('configure').withArgs(
+                sinon.match({
+                    abr: { enabled: true },
+                    streaming: sinon.match({
+                        bufferBehind: 20,
+                        bufferingGoal: 20,
+                        segmentPrefetchLimit: undefined,
+                    }),
+                }),
+            );
+            stubs.mockPlayer.expects('load').returns(new Promise(() => {}));
+
+            try {
+                dash.loadDashPlayer();
+                stubs.mockPlayer.verify();
+            } finally {
+                Browser.isIOS.mockRestore();
+                if (origPlatform) {
+                    Object.defineProperty(window.navigator, 'platform', origPlatform);
+                } else {
+                    delete window.navigator.platform;
+                }
+                if (origTouchPoints) {
+                    Object.defineProperty(window.navigator, 'maxTouchPoints', origTouchPoints);
+                } else {
+                    delete window.navigator.maxTouchPoints;
+                }
+            }
+        });
     });
 
     describe('requestFilter()', () => {
