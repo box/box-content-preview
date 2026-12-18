@@ -306,5 +306,31 @@ describe('FilmstripV2', () => {
             expect(screen.queryByTestId('bp-FilmstripV2-crawler')).not.toBeInTheDocument();
             expect(screen.getByTestId('bp-FilmstripV2-time')).toHaveTextContent('1:23');
         });
+
+        test('should render a Blueprint ghost placeholder while loading when isBlueprintEnabled is true', () => {
+            const sheets = getSheets();
+            const { rerender } = render(
+                <FilmstripV2 aspectRatio={1} isBlueprintEnabled isShown sheets={sheets} time={83} />,
+            );
+
+            expect(screen.getByTestId('bp-FilmstripV2-ghost')).toBeInTheDocument();
+            expect(screen.queryByTestId('bp-FilmstripV2-crawler')).not.toBeInTheDocument();
+
+            (sheets.getTile as jest.Mock).mockReturnValue(tile);
+            rerender(<FilmstripV2 aspectRatio={1} isBlueprintEnabled isShown sheets={sheets} time={83} />);
+
+            expect(screen.queryByTestId('bp-FilmstripV2-ghost')).not.toBeInTheDocument();
+            expect(screen.getByTestId('bp-FilmstripV2-frameImage')).toBeInTheDocument();
+        });
+
+        test('should hide the Blueprint ghost placeholder for an unavailable sheet', () => {
+            const sheets = getSheets();
+            (sheets.isSheetUnavailableAt as jest.Mock).mockReturnValue(true);
+
+            render(<FilmstripV2 aspectRatio={1} isBlueprintEnabled isShown sheets={sheets} time={83} />);
+
+            expect(screen.queryByTestId('bp-FilmstripV2-ghost')).not.toBeInTheDocument();
+            expect(screen.queryByTestId('bp-FilmstripV2-crawler')).not.toBeInTheDocument();
+        });
     });
 });

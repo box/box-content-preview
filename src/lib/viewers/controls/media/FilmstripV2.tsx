@@ -1,6 +1,6 @@
 import React from 'react';
 import classNames from 'classnames';
-import { Text } from '@box/blueprint-web';
+import { Ghost, Text } from '@box/blueprint-web';
 import formatTimecode from '../../media/formatTimecode';
 import type { FilmstripSheetSource } from '../../media/filmstripV2';
 import { formatTime } from './DurationLabels';
@@ -67,6 +67,7 @@ export default function FilmstripV2({
     const filmstripLeft = Math.min(Math.max(0, position - cardWidth / 2), positionMax - cardWidth);
 
     const hasTile = !!tile;
+    const isFrameLoading = sheets ? !tile && !sheets.isSheetUnavailableAt(time) : isLoading;
     // Also runs when the tile disappears, e.g. evicted by another sheet while the card is shown
     React.useEffect((): void => {
         if (isShown && sheets) {
@@ -127,17 +128,28 @@ export default function FilmstripV2({
                         }}
                     />
                 )}
-                {(sheets ? !tile && !sheets.isSheetUnavailableAt(time) : isLoading) && (
-                    <div className="bp-crawler" data-testid="bp-FilmstripV2-crawler">
-                        <div />
-                        <div />
-                        <div />
-                    </div>
-                )}
+                {isFrameLoading &&
+                    (isBlueprintEnabled ? (
+                        <Ghost
+                            aria-hidden="true"
+                            borderRadius={10}
+                            className="bp-FilmstripV2-ghost"
+                            data-testid="bp-FilmstripV2-ghost"
+                            height="100%"
+                            variant="rectangle"
+                            width="100%"
+                        />
+                    ) : (
+                        <div className="bp-crawler" data-testid="bp-FilmstripV2-crawler">
+                            <div />
+                            <div />
+                            <div />
+                        </div>
+                    ))}
             </div>
             <div className="bp-FilmstripV2-time" data-testid="bp-FilmstripV2-time">
                 {isBlueprintEnabled ? (
-                    <Text as="span" variant="bodySmall">
+                    <Text as="span" color="textOnDarkDefault" variant="bodySmall">
                         {timeLabel}
                     </Text>
                 ) : (
