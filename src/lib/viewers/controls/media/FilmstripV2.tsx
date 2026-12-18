@@ -66,13 +66,14 @@ export default function FilmstripV2({
     const cardWidth = displayWidth + 24;
     const filmstripLeft = Math.min(Math.max(0, position - cardWidth / 2), positionMax - cardWidth);
 
+    const hasManifest = !!sheets?.manifest;
     const hasTile = !!tile;
-    // Also runs when the tile disappears, e.g. evicted by another sheet while the card is shown
+    // Also runs when the manifest arrives or the tile is evicted while the card is shown
     React.useEffect((): void => {
         if (isShown && sheets) {
             sheets.requestSheetAt(time);
         }
-    }, [hasTile, isShown, sheets, time]);
+    }, [hasManifest, hasTile, isShown, sheets, time]);
 
     React.useEffect((): void => {
         if (!imageUrl) return;
