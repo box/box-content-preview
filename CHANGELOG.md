@@ -1,3 +1,7 @@
+## 3.173.0 (2026-12-18)
+
+* feat(video): move fullscreen into the controls bar behind its own feature (#2022) ([e238490](https://github.com/box/box-content-preview/commit/e238490)), closes [#2022](https://github.com/box/box-content-preview/issues/2022)
+
 ## 3.172.0 (2026-12-16)
 
 * feat(comparison): show the shared Current badge on the current banner (#2037) ([26eca64](https://github.com/box/box-content-preview/commit/26eca64)), closes [#2037](https://github.com/box/box-content-preview/issues/2037)
