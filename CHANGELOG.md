@@ -1,3 +1,8 @@
+## 3.174.0 (2026-12-18)
+
+* fix(video): show filmstrip_v2 loading card while conversion is pending (#2042) ([7767568](https://github.com/box/box-content-preview/commit/7767568)), closes [#2042](https://github.com/box/box-content-preview/issues/2042)
+* ci: temporarily disable e2e tests (#2045) ([a1eb5b6](https://github.com/box/box-content-preview/commit/a1eb5b6)), closes [#2045](https://github.com/box/box-content-preview/issues/2045)
+
 ## 3.173.0 (2026-12-18)
 
 * feat(video): move fullscreen into the controls bar behind its own feature (#2022) ([e238490](https://github.com/box/box-content-preview/commit/e238490)), closes [#2022](https://github.com/box/box-content-preview/issues/2022)
