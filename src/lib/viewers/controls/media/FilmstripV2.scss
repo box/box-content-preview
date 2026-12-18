@@ -5,10 +5,11 @@
     bottom: calc(100% + 12px);
     padding: 12px;
     padding-bottom: 8px;
+    border: var(--bp-border-01, 1px) solid var(--bp-white-opacity-12, rgb(255 255 255 / 12%));
     border-radius: 16px;
     visibility: hidden;
-    background: $white;
-    box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+    background: var(--bp-gray-100, #222);
+    box-shadow: 0 4px 12px 0 rgb(0 0 0 / 40%);
 
     &.bp-is-shown {
         visibility: visible;
@@ -34,6 +35,17 @@
     }
 }
 
+@keyframes bp-filmstrip-v2-ghost-pulse {
+    0%,
+    100% {
+        background-color: var(--bp-gray-90, #383838);
+    }
+
+    50% {
+        background-color: var(--bp-gray-80, #4e4e4e);
+    }
+}
+
 .bp-FilmstripV2-frame {
     position: relative;
     overflow: hidden;
@@ -41,6 +53,18 @@
     align-items: center;
     justify-content: center;
     border-radius: 10px;
+    background: var(--bp-gray-90, #383838);
+
+    .bp-FilmstripV2-ghost {
+        display: block;
+        background-color: var(--bp-gray-90, #383838);
+        animation: bp-filmstrip-v2-ghost-pulse 1.4s ease-in-out infinite;
+
+        @media (prefers-reduced-motion: reduce) {
+            background-color: var(--bp-gray-90, #383838);
+            animation: none;
+        }
+    }
 }
 
 .bp-FilmstripV2-frameImage {
@@ -61,6 +85,6 @@
     margin-top: 8px;
     font-size: 13px;
     line-height: 20px;
-    color: $black;
+    color: var(--bp-text-text-on-dark, #{$white});
     text-align: center;
 }
