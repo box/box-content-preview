@@ -1369,6 +1369,52 @@ describe('lib/viewers/image/ImageViewer', () => {
             expect(stubs.emit).toBeCalledWith('rotate');
             expect(stubs.orientChange).toBeCalled();
         });
+
+        describe('animation', () => {
+            const { matchMedia } = window;
+            let layerEl;
+
+            beforeEach(() => {
+                window.matchMedia = jest.fn().mockReturnValue({ matches: false });
+                image.imageEl.style.rotate = 'none';
+                image.imageEl.animate = jest.fn(() => ({ cancel: jest.fn() }));
+                Object.defineProperty(image.imageEl, 'offsetWidth', { value: 400, configurable: true });
+                layerEl = document.createElement('div');
+                layerEl.className = 'ba-Layer';
+                layerEl.animate = jest.fn(() => ({ cancel: jest.fn() }));
+                image.imageEl.after(layerEl);
+            });
+
+            afterEach(() => {
+                window.matchMedia = matchMedia;
+            });
+
+            test('should turn the image and its annotation layers after laying out the new orientation', () => {
+                const otherEl = document.createElement('div');
+                otherEl.animate = jest.fn();
+                image.imageEl.after(otherEl);
+                let transformWhenAnimated;
+                image.imageEl.animate.mockImplementation(() => {
+                    transformWhenAnimated = image.imageEl.style.transform;
+                    return { cancel: jest.fn() };
+                });
+
+                image.rotateLeft({ detail: 1 });
+
+                expect(transformWhenAnimated).toBe('rotate(-90deg)');
+                expect(stubs.scale).toBeCalled();
+                expect(layerEl.animate).toBeCalledWith(...image.imageEl.animate.mock.calls[0]);
+                expect(otherEl.animate).not.toBeCalled();
+            });
+
+            test('should rotate immediately when not triggered by a pointer click', () => {
+                image.rotateLeft();
+
+                expect(image.imageEl.style.transform).toBe('rotate(-90deg)');
+                expect(image.imageEl.animate).not.toBeCalled();
+                expect(layerEl.animate).not.toBeCalled();
+            });
+        });
     });
 
     describe('zoom()', () => {

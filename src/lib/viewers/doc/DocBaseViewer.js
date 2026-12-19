@@ -13,6 +13,7 @@ import { GALLERY_MAX_SCALE, GALLERY_MIN_SCALE } from '../gallery/constants';
 import getOcrFallbackRepresentation from './getOcrFallbackRepresentation';
 import { isNpmBuild } from '../../isNpmBuild';
 import limitMarkedContentNesting from './limitMarkedContentNesting';
+import prepareRotation from '../controls/rotate/prepareRotation';
 import {
     ANNOTATION_POPUP_SELECTOR,
     FORM_FIELD_COPY_EVENTS,
@@ -1382,9 +1383,12 @@ class DocBaseViewer extends BaseViewer {
     /**
      * Rotates all pages 90 degrees counterclockwise.
      *
+     * @param {MouseEvent} [event] Rotate control click, omitted for shortcuts
      * @return {void}
      */
-    rotateLeft() {
+    rotateLeft(event) {
+        const pages = this.pdfViewer._getVisiblePages?.().views || [];
+        const animations = pages.map(({ view }) => prepareRotation(view.div, event));
         const currentPage = this.pdfViewer.currentPageNumber;
         this.rotationAngle = (((this.rotationAngle - 90) % 360) + 360) % 360;
         this.pdfViewer.pagesRotation = this.rotationAngle;
@@ -1407,6 +1411,7 @@ class DocBaseViewer extends BaseViewer {
             scale: this.pdfViewer.currentScale,
             rotationAngle: this.rotationAngle,
         });
+        animations.forEach(animate => animate?.());
     }
 
     /**

@@ -3,3 +3,17 @@
 .bp-RotateControl {
     @include bp-Control;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+    .bp-RotateControl,
+    .bp-RotateControlV2 {
+        transition:
+            opacity var(--bp-duration-medium, 150ms),
+            background-color var(--bp-duration-medium, 150ms),
+            scale var(--bp-duration-medium, 150ms) var(--bp-curve-medium-on, cubic-bezier(0.25, 0.46, 0.45, 0.94));
+
+        &:active:not(:disabled, :focus-visible) {
+            scale: 0.97;
+        }
+    }
+}
