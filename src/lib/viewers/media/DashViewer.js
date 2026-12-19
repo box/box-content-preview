@@ -2100,6 +2100,7 @@ class DashViewer extends VideoBaseViewer {
      * @return {void}
      */
     frameStep(direction, frames = 1) {
+        this.exitShuttle();
         this.isScrubbing = true;
 
         const fps = getVideoFps(this.player);
@@ -2201,6 +2202,8 @@ class DashViewer extends VideoBaseViewer {
             onVolumeChange: this.setVolume,
             quality: this.selectedQuality,
             rate: this.getRate(),
+            shuttleDirection: this.shuttleDirection,
+            shuttleRate: this.shuttleRate,
             subtitle: this.getSubtitleId(),
             subtitles: this.textTracks,
             timeFormat: isTimeFormatRemembered ? this.getTimeFormat() : undefined,

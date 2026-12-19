@@ -18,7 +18,7 @@ const zlib = require('zlib');
 //
 // Raise the constant in the same change that pushes a file past this headroom.
 const LIB_GZIP_BUDGET_BYTES = {
-    'index.js': 801792,
+    'index.js': 803840,
     'index.css': 50176,
 };
 
