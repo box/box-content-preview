@@ -71,6 +71,28 @@ jobs:
             - run: yarn clean && yarn build:i18n && yarn build:ci
             - run: yarn build:lib
 
+    playwright-smoke:
+        name: Playwright smoke
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        env:
+            CYPRESS_INSTALL_BINARY: '0'
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version-file: .nvmrc
+                  cache: yarn
+            - run: yarn install --frozen-lockfile
+            - run: yarn playwright install --with-deps chromium
+            - run: yarn test:playwright
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: playwright-report
+                  path: reports/playwright/html
+                  if-no-files-found: ignore
+
     e2e-tests:
         name: E2E Tests
         # Temporarily disabled while updating E2E test credentials.

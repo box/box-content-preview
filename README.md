@@ -485,6 +485,19 @@ Install the following plugins in your preferred editor
 
 For more script commands see `package.json`. Test coverage reports are available under reports/coverage.
 
+### Offline browser tests
+
+After `yarn install --frozen-lockfile`, install Chromium once with `yarn playwright install chromium`.
+Run `yarn test:playwright` to build Preview and run the browser suite, or `yarn test:playwright sanity.spec.ts`
+for just the document sanity checks. No account, access token or dev server is needed. To rerun against
+the same build, use `yarn playwright test`. Open the report with `yarn playwright show-report reports/playwright/html`.
+
+Import `test` and `expect` from `test/playwright/fixtures.ts`. Register representation and content routes
+before calling `preview.show(file, options)`. See `test/playwright/document.ts` for a synthetic file that
+uses a local PDF. The browser loads the built viewer and workers from `dist` and runs offline. Unmatched
+requests fail the test even if the viewer catches the network error. Use only synthetic metadata and public
+test assets, never recorded credentials or signed URLs.
+
 ## Support
 
 If you have any questions, please search our [issues list](https://github.com/box/box-content-preview/issues) to see if they have been previously answered. Report new issues [here](https://github.com/box/box-content-preview/issues/new).
