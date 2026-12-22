@@ -5,7 +5,9 @@ import { expect, test } from './fixtures';
 async function expectFirstPage(page: Page) {
     const first = page.locator('.page[data-page-number="1"]');
     await expect(first.locator('.canvasWrapper canvas')).toBeVisible();
+    // PDF.js marks the page itself; older viewers render a child spinner.
     await expect(first).not.toHaveClass(/\bloadingIcon\b/);
+    await expect(first.locator('.loadingIcon')).toHaveCount(0);
     await expect(first.getByText('Page 1: saved field and a Reset button')).toBeVisible();
 }
 
