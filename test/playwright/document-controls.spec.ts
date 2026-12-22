@@ -50,6 +50,7 @@ test.describe('Document controls', () => {
 
         await zoom('Zoom out');
         await expect.poll(() => getFirstPageRenderedWidth(page)).toBeLessThan(originalRenderedWidth);
+        await expectCurrentPage(page, 1);
         const zoomedOutSize = await getFirstPageSize(page);
         const zoomedOutRenderedWidth = await getFirstPageRenderedWidth(page);
         expect(zoomedOutSize.scrollWidth).toBeLessThan(originalSize.scrollWidth);
@@ -57,6 +58,7 @@ test.describe('Document controls', () => {
 
         await zoom('Zoom in');
         await expect.poll(() => getFirstPageRenderedWidth(page)).toBeGreaterThan(zoomedOutRenderedWidth);
+        await expectCurrentPage(page, 1);
         const zoomedInSize = await getFirstPageSize(page);
         expect(zoomedInSize.scrollWidth).toBeGreaterThan(zoomedOutSize.scrollWidth);
         expect(zoomedInSize.scrollHeight).toBeGreaterThan(zoomedOutSize.scrollHeight);
@@ -95,6 +97,7 @@ test.describe('Document controls', () => {
 
         await showControls(page);
         await findBarToggle.click();
+        await expect(findBar).toBeAttached();
         await expect(findBar).toBeHidden();
     });
 
