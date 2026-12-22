@@ -1,3 +1,8 @@
+## 3.176.0 (2026-12-22)
+
+* feat(preview): animate left rotation for images and PDFs (#2041) ([c4ba5aa](https://github.com/box/box-content-preview/commit/c4ba5aa)), closes [#2041](https://github.com/box/box-content-preview/issues/2041)
+* feat(video): ramp J and L through 2x, 4x, and 8x scanning in Advanced Player (#2039) ([bc0afe4](https://github.com/box/box-content-preview/commit/bc0afe4)), closes [#2039](https://github.com/box/box-content-preview/issues/2039)
+
 ## 3.175.0 (2026-12-18)
 
 * fix(media): improve iOS DASH video playback and narrow play overlay (#2044) ([42e26c7](https://github.com/box/box-content-preview/commit/42e26c7)), closes [#2044](https://github.com/box/box-content-preview/issues/2044)
