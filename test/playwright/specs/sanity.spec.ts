@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
-import { mockDocument, pdfContent } from './document';
-import { expect, test } from './fixtures';
+import { expect, test } from '../fixtures';
+import { mockDocument, pdfContent } from '../helpers/document';
 
 async function expectFirstPage(page: Page) {
     const first = page.locator('.page[data-page-number="1"]');
