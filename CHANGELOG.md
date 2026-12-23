@@ -1,3 +1,7 @@
+## 3.177.0 (2026-12-23)
+
+* test(preview): run document sanity checks offline with Playwright (#2046) ([d368d67](https://github.com/box/box-content-preview/commit/d368d67)), closes [#2046](https://github.com/box/box-content-preview/issues/2046)
+
 ## 3.176.0 (2026-12-22)
 
 * feat(preview): animate left rotation for images and PDFs (#2041) ([c4ba5aa](https://github.com/box/box-content-preview/commit/c4ba5aa)), closes [#2041](https://github.com/box/box-content-preview/issues/2041)
