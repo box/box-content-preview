@@ -86,12 +86,15 @@ jobs:
             - run: yarn install --frozen-lockfile
             - run: yarn playwright install --with-deps chromium
             - run: yarn test:playwright
+            - name: Reject empty or skipped Playwright runs
+              run: jq -e '.stats.expected > 0 and .stats.skipped == 0' reports/playwright/results.json
+            # The HTML report includes the trace attachments for failed tests.
             - uses: actions/upload-artifact@v4
               if: always()
               with:
                   name: playwright-report
                   path: reports/playwright/html
-                  if-no-files-found: ignore
+                  if-no-files-found: error
 
     e2e-tests:
         name: E2E Tests
@@ -125,11 +128,15 @@ jobs:
     ci-status:
         name: CI Status
         if: always()
-        needs: [lint, unit-tests, build, e2e-tests]
+        needs: [lint, unit-tests, build, playwright-smoke, e2e-tests]
         runs-on: ubuntu-latest
         steps:
             - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
               run: exit 1
-            # E2E is skipped on pull requests from forks. Every other job must run.
-            - if: needs.lint.result == 'skipped' || needs.unit-tests.result == 'skipped' || needs.build.result == 'skipped'
+            # Only the disabled Cypress job may be skipped, including on fork PRs.
+            - if: >-
+                  needs.lint.result == 'skipped' ||
+                  needs.unit-tests.result == 'skipped' ||
+                  needs.build.result == 'skipped' ||
+                  needs.playwright-smoke.result == 'skipped'
               run: exit 1
