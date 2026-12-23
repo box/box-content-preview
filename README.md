@@ -492,6 +492,11 @@ Run `yarn test:playwright` to build Preview and run the browser suite, or `yarn 
 for just the document sanity checks. No account, access token or dev server is needed. To rerun against
 the same build, use `yarn playwright test`. Open the report with `yarn playwright show-report reports/playwright/html`.
 
+The required **CI Status** check includes **Playwright smoke** on every pull request, including forks.
+It runs all specs in `test/playwright` and rejects empty or skipped runs. Download the `playwright-report`
+artifact, unzip it, and run `yarn playwright show-report <directory-containing-index.html>` to inspect
+the results and open traces for failed tests.
+
 Import `test` and `expect` from `test/playwright/fixtures.ts`. Register representation and content routes
 before calling `preview.show(file, options)`. See `test/playwright/document.ts` for a synthetic file that
 uses a local PDF. The browser loads the built viewer and workers from `dist` and runs offline. Unmatched
