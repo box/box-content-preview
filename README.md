@@ -497,9 +497,10 @@ It runs all specs in `test/playwright` and rejects empty or skipped runs. Downlo
 artifact, unzip it, and run `yarn playwright show-report <directory-containing-index.html>` to inspect
 the results and open traces for failed tests.
 
-Import `test` and `expect` from `test/playwright/fixtures.ts`. Register representation and content routes
-before calling `preview.show(file, options)`. See `test/playwright/document.ts` for a synthetic file that
-uses a local PDF. The browser loads the built viewer and workers from `dist` and runs offline. Unmatched
+Add specs to `test/playwright/specs`, grouped by viewer area, and shared mocks and page helpers to
+`test/playwright/helpers`. Import `test` and `expect` from `test/playwright/fixtures.ts`. Register representation
+and content routes before calling `preview.show(file, options)`. See `test/playwright/helpers/document.ts` for a
+synthetic file that uses a local PDF. The browser loads the built viewer and workers from `dist` and runs offline. Unmatched
 requests fail the test even if the viewer catches the network error. Use only synthetic metadata and public
 test assets, never recorded credentials or signed URLs.
 
