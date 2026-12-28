@@ -1,3 +1,11 @@
+## 3.178.0 (2026-12-24)
+
+* chore(i18n): update translations (#2040) ([b662eb4](https://github.com/box/box-content-preview/commit/b662eb4)), closes [#2040](https://github.com/box/box-content-preview/issues/2040)
+* test(audio): cover offline MP3 playback and preferences in Playwright (#2049) ([15ecca4](https://github.com/box/box-content-preview/commit/15ecca4)), closes [#2049](https://github.com/box/box-content-preview/issues/2049)
+* test(playwright): Cover presentation, gallery and thumbnails offline (#2055) ([fbb6085](https://github.com/box/box-content-preview/commit/fbb6085)), closes [#2055](https://github.com/box/box-content-preview/issues/2055)
+* test(preview): cover document controls offline with Playwright (#2050) ([190bdc7](https://github.com/box/box-content-preview/commit/190bdc7)), closes [#2050](https://github.com/box/box-content-preview/issues/2050)
+* ci: require offline Playwright and retain failure traces (#2051) ([2c71aff](https://github.com/box/box-content-preview/commit/2c71aff)), closes [#2051](https://github.com/box/box-content-preview/issues/2051)
+
 ## 3.177.0 (2026-12-23)
 
 * test(preview): run document sanity checks offline with Playwright (#2046) ([d368d67](https://github.com/box/box-content-preview/commit/d368d67)), closes [#2046](https://github.com/box/box-content-preview/issues/2046)
