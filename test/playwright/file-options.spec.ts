@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { mockDocument } from './document';
 import { expect, test } from './fixtures';
+import { mockDocument } from './helpers/document';
 
 const mediaRoot = 'https://preview.test/file-options';
 // Synthetic fixtures: six seconds of silence and twenty seconds of blue frames.
