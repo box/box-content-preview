@@ -1,13 +1,12 @@
 import type { Page } from '@playwright/test';
-import { mockDocument } from './document';
-import { expect, test } from './fixtures';
+import { expect, test } from '../../fixtures';
+import { mockDocument } from '../../helpers/document';
+import { getPage, showControls } from '../../helpers/viewer';
 
 const PAGE_HEADINGS = {
     1: 'Page 1: saved field and a Reset button',
     2: 'Page 2',
 };
-
-const getPage = (page: Page, pageNumber: number) => page.locator(`.page[data-page-number="${pageNumber}"]`);
 
 const getFirstPageSize = (page: Page) =>
     getPage(page, 1).evaluate(({ scrollHeight, scrollWidth }) => ({ scrollHeight, scrollWidth }));
@@ -23,11 +22,6 @@ async function expectCurrentPage(page: Page, pageNumber: keyof typeof PAGE_HEADI
     await expect(currentPage).not.toHaveClass(/\bloadingIcon\b/);
     await expect(currentPage.getByText(PAGE_HEADINGS[pageNumber], { exact: true })).toBeInViewport();
     await expect(page.getByTestId('bp-PageControlsForm-button')).toHaveText(`${pageNumber} / 4`);
-}
-
-async function showControls(page: Page) {
-    await page.getByTestId('bp-content').hover();
-    await expect(page.getByTestId('bp-ControlsLayer')).toHaveCSS('opacity', '1');
 }
 
 test.describe('Document controls', () => {
