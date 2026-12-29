@@ -3693,6 +3693,14 @@ describe('src/lib/viewers/doc/DocBaseViewer', () => {
                 });
             });
 
+            test('should not limit the canvas to the screen size so large pages pan smoothly', () => {
+                jest.spyOn(docBase, 'featureEnabled').mockImplementation(flag => flag === 'useNpmPdfjs');
+
+                return docBase.initViewer('').then(() => {
+                    expect(stubs.pdfViewerClass).toBeCalledWith(expect.objectContaining({ capCanvasAreaFactor: -1 }));
+                });
+            });
+
             test('should leave maxCanvasPixels unlimited on desktop when useNpmPdfjs is off', () => {
                 docBase.isMobile = false;
                 jest.spyOn(docBase, 'featureEnabled').mockReturnValue(false);
