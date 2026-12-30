@@ -8,7 +8,7 @@ declare global {
     }
 }
 
-interface PreviewFixture {
+export interface PreviewFixture {
     show: (file: BoxFile, options?: Record<string, unknown>) => Promise<void>;
     metadataRequests: () => number;
 }
