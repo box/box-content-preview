@@ -1,3 +1,9 @@
+## 3.179.0 (2026-12-29)
+
+* test(preview): cover DASH settings offline with Playwright (#2053) ([e16c30f](https://github.com/box/box-content-preview/commit/e16c30f)), closes [#2053](https://github.com/box/box-content-preview/issues/2053)
+* test(preview): cover file options offline with Playwright (#2052) ([9cd7e4a](https://github.com/box/box-content-preview/commit/9cd7e4a)), closes [#2052](https://github.com/box/box-content-preview/issues/2052)
+* test(preview): verify Video360 quality offline with Playwright (#2054) ([1785a2d](https://github.com/box/box-content-preview/commit/1785a2d)), closes [#2054](https://github.com/box/box-content-preview/issues/2054)
+
 ## 3.178.0 (2026-12-24)
 
 * chore(i18n): update translations (#2040) ([b662eb4](https://github.com/box/box-content-preview/commit/b662eb4)), closes [#2040](https://github.com/box/box-content-preview/issues/2040)
