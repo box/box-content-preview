@@ -30,6 +30,7 @@ test.describe('Presentation viewer', () => {
     test('navigates to the target page of an internal link', async ({ page, preview }) => {
         await preview.show(await mockPresentation(page));
         await expectCurrentPage(page, 1, PAGE_COUNT);
+        await expect(getPage(page, 1).getByText('Link to page 3', { exact: true })).toBeVisible();
 
         await page.getByTestId('bp-content').locator('a').click();
 

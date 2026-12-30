@@ -69,7 +69,8 @@ test.describe('Document gallery', () => {
         await expect(secondTile).toHaveAttribute('aria-colindex', '2');
         expect(await getTileTop(page, 1)).toBe(await getTileTop(page, 2));
 
-        await firstTile.press('ArrowDown');
+        await expect(firstTile).toBeFocused();
+        await page.keyboard.press('ArrowDown');
         await expect(firstTile).toBeFocused();
         await page.keyboard.press('ArrowRight');
         await expect(secondTile).toBeFocused();
@@ -139,7 +140,10 @@ test('navigates a presentation from the gallery', async ({ page, preview }) => {
 
 test.describe('Document gallery with the thumbnails sidebar', () => {
     test.beforeEach(async ({ page, preview }) => {
-        await preview.show(await mockDocument(page, { pdf: PDF }), { ...GALLERY_OPTIONS, enableThumbnailsSidebar: true });
+        await preview.show(await mockDocument(page, { pdf: PDF }), {
+            ...GALLERY_OPTIONS,
+            enableThumbnailsSidebar: true,
+        });
         await expectCurrentPage(page, 1, PAGE_COUNT);
         await expect(getThumbnail(page, 1).locator('.bp-thumbnail-image')).toBeVisible();
     });

@@ -16,6 +16,16 @@ export async function clickControl(page: Page, title: string) {
     await page.getByTitle(title, { exact: true }).click();
 }
 
+export async function enterPageNumber(page: Page, pageNumber: number) {
+    await clickControl(page, 'Click to enter page number');
+    const input = page.getByTestId('bp-PageControlsForm-input');
+    await expect(input).toBeFocused();
+    // Typing must replace the selected page number, not append to it.
+    await page.keyboard.type(String(pageNumber));
+    await expect(input).toHaveValue(String(pageNumber));
+    await input.blur();
+}
+
 /** Expects a page of a PDF built by createPdf to be rendered, on screen and selected in the page controls. */
 export async function expectCurrentPage(page: Page, pageNumber: number, pageCount: number) {
     const currentPage = getPage(page, pageNumber);

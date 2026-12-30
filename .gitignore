@@ -11,6 +11,4 @@ node_modules
 npm-debug.log
 reports
 src/i18n/json
-test/screenshots
-test/videos
 yarn-error.log

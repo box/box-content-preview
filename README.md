@@ -493,15 +493,20 @@ for just the document sanity checks. No account, access token or dev server is n
 the same build, use `yarn playwright test`. Open the report with `yarn playwright show-report reports/playwright/html`.
 
 The required **CI Status** check includes **Playwright smoke** on every pull request, including forks.
-It runs all specs in `test/playwright` and rejects empty or skipped runs. Download the `playwright-report`
+It runs all specs in `test/playwright` and rejects missing, skipped, flaky or failed cases. Run
+`node build/verifyPlaywrightReport.js` after a full run to check the report locally. The per-file minimums
+in that script protect against incomplete discovery; update them when moving or extending coverage.
+Download the `playwright-report`
 artifact, unzip it, and run `yarn playwright show-report <directory-containing-index.html>` to inspect
 the results and open traces for failed tests.
 
 Add specs to `test/playwright/specs`, grouped by viewer area, and shared mocks and page helpers to
 `test/playwright/helpers`. Import `test` and `expect` from `test/playwright/fixtures.ts`. Register representation
-and content routes before calling `preview.show(file, options)`. See `test/playwright/helpers/document.ts` for a
+and content routes before calling `preview.show(file, options)`, which waits for the viewer to load.
+Use `preview.start(file, options)` to test intermediate or expected error states instead.
+See `test/playwright/helpers/document.ts` for a
 synthetic file that uses a local PDF. The browser loads the built viewer and workers from `dist` and runs offline. Unmatched
-requests fail the test even if the viewer catches the network error. Use only synthetic metadata and public
+requests and uncaught browser errors fail the test. Use only synthetic metadata and public
 test assets, never recorded credentials or signed URLs.
 
 ## Support

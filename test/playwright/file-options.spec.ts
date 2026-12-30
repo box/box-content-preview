@@ -5,6 +5,13 @@ import { expect, test } from './fixtures';
 import { mockDocument } from './helpers/document';
 
 const mediaRoot = 'https://preview.test/file-options';
+// Use the same map on every open so selecting a different file's options fails the test.
+const fileOptions = {
+    '123': { startAt: { value: 2, unit: 'pages' } },
+    '456': { startAt: { value: 15, unit: 'seconds' } },
+    '789': { startAt: { value: 3, unit: 'seconds' } },
+};
+
 // Synthetic fixtures: six seconds of silence and twenty seconds of blue frames.
 // ffmpeg -f lavfi -i anullsrc=r=16000:cl=mono -t 6 -c:a libmp3lame -b:a 16k file-options.mp3
 // ffmpeg -f lavfi -i color=c=blue:s=160x90:r=2:d=20 -c:v libvpx-vp9 -g 10 -movflags +dash+global_sidx file-options.mp4
@@ -71,9 +78,10 @@ async function mockMedia(page: Page, viewer: 'DASH' | 'MP4' | 'MP3') {
 test.describe('File options', () => {
     test('opens a document on the specified page', async ({ page, preview }) => {
         const file = await mockDocument(page);
-        await preview.show(file, { fileOptions: { [file.id]: { startAt: { value: 2, unit: 'pages' } } } });
+        await preview.show(file, { fileOptions });
 
         const secondPage = page.locator('.page[data-page-number="2"]');
+        await expect(secondPage.locator('.canvasWrapper canvas')).toBeVisible();
         await expect(secondPage.locator('.canvasWrapper canvas')).toBeInViewport();
         await expect(secondPage).not.toHaveClass(/\bloadingIcon\b/);
         await expect(secondPage.getByText('Page 2', { exact: true })).toBeInViewport();
@@ -88,7 +96,7 @@ test.describe('File options', () => {
         test(`opens ${viewer} at the specified timestamp`, async ({ page, preview }) => {
             const file = await mockMedia(page, viewer);
             await preview.show(file, {
-                fileOptions: { [file.id]: { startAt: { value: seconds, unit: 'seconds' } } },
+                fileOptions,
                 ...(viewer === 'MP4' && { viewers: { Dash: { disabled: true } } }),
             });
 
@@ -104,6 +112,7 @@ test.describe('File options', () => {
                 )
                 .toEqual({ currentTime: seconds, hasData: true, paused: true, seeking: false });
             await page.locator('.bp-media-container').hover();
+            await expect(page.getByTestId('media-controls-wrapper')).toBeVisible();
             const timecode = page.locator('.bp-media-controls-timecode');
             await expect(timecode).toBeVisible();
             await expect(timecode).toHaveText(timestamp);

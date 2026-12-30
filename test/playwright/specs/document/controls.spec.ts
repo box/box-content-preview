@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../fixtures';
 import { mockDocument } from '../../helpers/document';
-import { getPage, showControls } from '../../helpers/viewer';
+import { enterPageNumber, getPage, showControls } from '../../helpers/viewer';
 
 const PAGE_HEADINGS = {
     1: 'Page 1: saved field and a Reset button',
@@ -69,14 +69,7 @@ test.describe('Document controls', () => {
     });
 
     test('navigates to the page entered in the page input', async ({ page }) => {
-        await showControls(page);
-        await page.getByTitle('Click to enter page number', { exact: true }).click();
-
-        const pageNumberInput = page.getByTestId('bp-PageControlsForm-input');
-        await expect(pageNumberInput).toBeVisible();
-        await pageNumberInput.fill('2');
-        await pageNumberInput.blur();
-
+        await enterPageNumber(page, 2);
         await expectCurrentPage(page, 2);
     });
 

@@ -102,11 +102,11 @@ async function mockHeldDocument(
     };
 }
 
-/** Expects page 1 of the PDF to have a canvas and no loading indicator inside it. */
+/** PDF.js marks the page itself while its canvas is still rendering. */
 async function expectFirstPageCanvas(page: Page) {
     const firstPage = getPage(page, 1);
-    await expect(firstPage.locator('.canvasWrapper canvas')).toBeAttached();
-    await expect(firstPage.locator('.loadingIcon')).toHaveCount(0);
+    await expect(firstPage.locator('.canvasWrapper canvas')).toBeVisible();
+    await expect(firstPage).not.toHaveClass(/\bloadingIcon\b/);
 }
 
 test.describe('Document preload while the document is converting', () => {
@@ -118,7 +118,7 @@ test.describe('Document preload while the document is converting', () => {
         preview,
     }) => {
         const { file, requests, releasePdf } = await mockHeldDocument(page);
-        await preview.show(file, PREVIEW_OPTIONS);
+        await preview.start(file, PREVIEW_OPTIONS);
 
         await expect(page.locator(PRELOAD_IMAGE)).toBeVisible();
         expect(requests.pdfContent).toBe(0);
@@ -130,7 +130,7 @@ test.describe('Document preload while the document is converting', () => {
 
     test('shows a ready webp preload on load without polling it, then fills in the pdf', async ({ page, preview }) => {
         const { file, requests, releasePdf } = await mockHeldDocument(page, { webpState: 'success' });
-        await preview.show(file, PREVIEW_OPTIONS);
+        await preview.start(file, PREVIEW_OPTIONS);
 
         await expect(page.locator(PRELOAD_IMAGE)).toBeVisible();
         expect(requests.pdfContent).toBe(0);
@@ -143,7 +143,7 @@ test.describe('Document preload while the document is converting', () => {
 
     test('keeps the loading mask up when the webp rep fails, then shows the pdf', async ({ page, preview }) => {
         const { file, requests, releasePdf } = await mockHeldDocument(page, { polledWebpState: 'error' });
-        await preview.show(file, PREVIEW_OPTIONS);
+        await preview.start(file, PREVIEW_OPTIONS);
 
         await expect.poll(() => requests.webpPolls.length).toBeGreaterThan(0);
         await expect(page.locator('.bp-loading-wrapper')).toBeVisible();
@@ -160,7 +160,7 @@ test.describe('Document preload while the document is converting', () => {
         preview,
     }) => {
         const { file, requests, releasePdf } = await mockHeldDocument(page, { finalPdfState: 'error' });
-        await preview.show(file, PREVIEW_OPTIONS);
+        await preview.start(file, PREVIEW_OPTIONS);
 
         await expect(page.locator(PRELOAD_IMAGE)).toBeVisible();
         releasePdf();
@@ -182,11 +182,9 @@ test.describe('Document preload while the document is converting', () => {
         await page.route(CLOCK_BARRIER, route => route.fulfill());
         // Time still flows on an installed clock, so pdf.js renders as usual, but it can also be skipped ahead.
         await page.clock.install();
-        await preview.show(file, PREVIEW_OPTIONS);
+        await preview.start(file, PREVIEW_OPTIONS);
 
         await expectFirstPageCanvas(page);
-        // pdf.js keeps loadingIcon on the page element itself until it fires pagerendered
-        await expect(getPage(page, 1)).not.toHaveClass(/\bloadingIcon\b/);
         const pollsBeforeRender = requests.webpPolls.length;
         hasFirstPageRendered = true;
         expect(pollsBeforeRender).toBeGreaterThan(0);

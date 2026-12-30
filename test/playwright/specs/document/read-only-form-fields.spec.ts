@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, type PreviewFixture, test } from '../../fixtures';
 import { mockDocument } from '../../helpers/document';
-import { getPage, showControls } from '../../helpers/viewer';
+import { enterPageNumber, getPage } from '../../helpers/viewer';
 
 const readFixture = (name: string) => readFileSync(path.join(__dirname, '../../../fixtures', name));
 
@@ -39,8 +39,6 @@ async function showForm(
     const file = await mockDocument(page, { extension: 'pdf', pdf, permissions: { can_download: canDownload } });
     await preview.show(file, { features, showDownload: canDownload });
 
-    // Loading both pdf.js and the document can outlast the default timeout when workers compete for CPU.
-    await expect(page.getByTestId('bp')).toHaveClass(/\bbp-loaded\b/, { timeout: 15_000 });
     const firstPage = getPage(page, 1);
     await expect(firstPage.locator('.canvasWrapper canvas')).toBeVisible();
     await expect(firstPage).not.toHaveClass(/\bloadingIcon\b/);
@@ -149,15 +147,22 @@ test.describe('Read-only PDF form fields', () => {
         await expect(currentPage).toHaveText('2 / 3');
     });
 
-    test('leaves arrow keys to the caret while a field has focus', async ({ page, preview }) => {
+    test('does not intercept arrow keys while a field has focus', async ({ page, preview }) => {
         await showForm(page, preview, { pdf: FORM_PDFS.overflow });
         const currentPage = page.getByTestId('bp-PageControlsForm-button');
         await expect(currentPage).toHaveText('1 / 3');
 
         const field = getField(page, 'FieldA');
         await expect(field).toHaveJSProperty('readOnly', true);
-        await field.press('ArrowRight');
-        await field.press(']');
+        await field.focus();
+        // Native read-only textareas need not move the caret. Check that Preview leaves the key to the browser.
+        const allowed = await field.evaluate(el =>
+            el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })),
+        );
+        expect(allowed).toBe(true);
+        await expect(field).toBeFocused();
+        await expect(currentPage).toHaveText('1 / 3');
+        await page.keyboard.press(']');
 
         await expect(currentPage).toHaveText('2 / 3');
     });
@@ -170,11 +175,7 @@ test.describe('Read-only PDF form fields', () => {
         await page.locator('.annotationLayer .pushButton[data-bp-reset-form] a').click();
         await expect(resetA).toHaveValue('Saved A');
 
-        await showControls(page);
-        await page.getByTitle('Click to enter page number', { exact: true }).click();
-        const pageNumberInput = page.getByTestId('bp-PageControlsForm-input');
-        await pageNumberInput.fill('4');
-        await pageNumberInput.blur();
+        await enterPageNumber(page, 4);
         await expect(getPage(page, 4).locator('.annotationLayer [name="ResetB"]')).toHaveValue('Saved B');
     });
 
