@@ -1,3 +1,11 @@
+## 3.180.0 (2026-12-31)
+
+* test(preview): cover archive folder scroll reset with Playwright (#2061) ([ec28699](https://github.com/box/box-content-preview/commit/ec28699)), closes [#2061](https://github.com/box/box-content-preview/issues/2061)
+* test(preview): cover preload while converting offline with Playwright (#2059) ([867558f](https://github.com/box/box-content-preview/commit/867558f)), closes [#2059](https://github.com/box/box-content-preview/issues/2059)
+* test(preview): cover read-only form fields offline with Playwright (#2060) ([269d5f4](https://github.com/box/box-content-preview/commit/269d5f4)), closes [#2060](https://github.com/box/box-content-preview/issues/2060)
+* test(preview): cover text viewers offline with Playwright (#2062) ([a7051b3](https://github.com/box/box-content-preview/commit/a7051b3)), closes [#2062](https://github.com/box/box-content-preview/issues/2062)
+* chore(node): upgrade to node 24 (#2057) ([8af9973](https://github.com/box/box-content-preview/commit/8af9973)), closes [#2057](https://github.com/box/box-content-preview/issues/2057)
+
 ## 3.179.0 (2026-12-29)
 
 * test(preview): cover DASH settings offline with Playwright (#2053) ([e16c30f](https://github.com/box/box-content-preview/commit/e16c30f)), closes [#2053](https://github.com/box/box-content-preview/issues/2053)
