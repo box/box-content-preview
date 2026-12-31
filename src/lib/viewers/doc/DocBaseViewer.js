@@ -118,6 +118,9 @@ const METRICS_WHITELIST = [
 // npm pdf.js draws its sharp detail canvas over zoomed pages only when maxCanvasPixels is positive
 const NPM_PDFJS_MAX_CANVAS_SIZE = 2 ** 25; // pdf.js desktop default
 const LEGACY_PDFJS_MAX_CANVAS_SIZE = -1; // Unlimited
+// By default pdf.js also limits a page's canvas to about three screens and redraws a sharp area over it while panning.
+// Each redraw repaints the page's images, so large pages lag. Turn that limit off and rely on maxCanvasPixels.
+const NPM_PDFJS_CANVAS_AREA_CAP = -1; // No cap
 const MOBILE_MAX_CANVAS_SIZE = 2949120; // ~3MP 1920x1536
 const PAGES_UNIT_NAME = 'pages';
 const PDFJS_TEXT_LAYER_MODE = {
@@ -1731,6 +1734,7 @@ class DocBaseViewer extends BaseViewer {
 
         return new PdfViewerClass({
             annotationMode,
+            capCanvasAreaFactor: NPM_PDFJS_CANVAS_AREA_CAP,
             container: this.docEl,
             eventBus: this.pdfEventBus,
             findController: this.pdfFindController,
