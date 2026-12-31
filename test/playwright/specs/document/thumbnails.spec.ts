@@ -4,6 +4,7 @@ import { mockDocument } from '../../helpers/document';
 import { createPdf } from '../../helpers/pdf';
 import {
     clickControl,
+    enterPageNumber,
     expectCurrentPage,
     expectSelectedThumbnail,
     getThumbnail,
@@ -19,10 +20,7 @@ const getSidebar = (page: Page) => page.getByTestId('thumbnails-sidebar');
 const toggleThumbnails = (page: Page) => clickControl(page, 'Toggle thumbnails');
 
 async function goToPage(page: Page, pageNumber: number) {
-    await clickControl(page, 'Click to enter page number');
-    const pageNumberInput = page.getByTestId('bp-PageControlsForm-input');
-    await pageNumberInput.fill(String(pageNumber));
-    await pageNumberInput.blur();
+    await enterPageNumber(page, pageNumber);
     await expectCurrentPage(page, pageNumber, PAGE_COUNT);
 }
 
@@ -98,6 +96,10 @@ test.describe('Document thumbnails', () => {
 
         await expect(getSidebar(page)).toBeVisible();
         await expectSelectedThumbnail(page, 50);
-        expect(await getSidebar(page).locator('.bp-vs').evaluate(({ scrollTop }) => scrollTop)).toBeGreaterThan(0);
+        expect(
+            await getSidebar(page)
+                .locator('.bp-vs')
+                .evaluate(({ scrollTop }) => scrollTop),
+        ).toBeGreaterThan(0);
     });
 });

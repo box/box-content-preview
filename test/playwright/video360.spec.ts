@@ -74,6 +74,9 @@ for (const useReactControls of [false, true]) {
 
         // Move over the 360 canvas away from the centered play button.
         await viewer.locator('canvas').hover({ position: { x: 100, y: 100 } });
+        await expect(
+            viewer.getByTestId(useReactControls ? 'media-controls-wrapper-v2' : 'media-controls-wrapper'),
+        ).toBeVisible();
         await viewer.getByRole('button', { name: 'Settings' }).click();
         await expect(quality).toContainText('Auto');
         await quality.click();

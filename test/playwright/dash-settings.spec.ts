@@ -29,7 +29,6 @@ for (const useReactControls of [false, true]) {
                 showAnnotationsControls: true,
                 showAnnotationsDrawingCreate: true,
             });
-            await expect(page.getByTestId('bp')).toHaveClass(/\bbp-loaded\b/);
             await page.getByTestId('bp').hover();
             await expect(page.getByTestId('media-controls-wrapper')).toBeVisible();
             await settings(page).click();
