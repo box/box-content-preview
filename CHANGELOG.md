@@ -1,3 +1,7 @@
+## 3.181.0 (2027-01-01)
+
+* test(preview): retire Cypress and enforce offline browser coverage (#2063) ([b517f01](https://github.com/box/box-content-preview/commit/b517f01)), closes [#2063](https://github.com/box/box-content-preview/issues/2063)
+
 ## 3.180.0 (2026-12-31)
 
 * test(preview): cover archive folder scroll reset with Playwright (#2061) ([ec28699](https://github.com/box/box-content-preview/commit/ec28699)), closes [#2061](https://github.com/box/box-content-preview/issues/2061)
